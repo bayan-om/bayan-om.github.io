@@ -616,6 +616,13 @@ function symbol(name) {
   )
 }
 const isPoem = location.pathname.endsWith('poet.html')
+// This pair of builds has byte-identical task data across all 101 banks.
+// Only saved drafts, exposure keys and active attempts share their identity.
+// Keep the true build ID in the activity and marks history. Other versions
+// remain distinct, including any future change to lessons or grading.
+function equivalentTaskVersion(version) {
+  return version === 'f07a2db2cb92dce2' ? '398cfdcaecf74f68' : version
+}
 let classroom = false
 function iconControl(id, icon, title, action) {
   return (
@@ -2651,7 +2658,7 @@ const Pulse=(()=>{
  return {panel,show,count}
 })()
 
-const PATH_VERSION="398cfdcaecf74f68";
+const PATH_VERSION="f07a2db2cb92dce2";
 ;
 // ---- path-model.js ----
 // Core bank and progression rules. No DOM, network, storage or system clock here.
@@ -2953,9 +2960,10 @@ const Learning=window.Learning=(()=>{
   }
  }
  const item=()=>bankFor(row(),s.index,s.level,s.phase)[s.n]
- const draftKey=q=>JSON.stringify(session.code)+'|'+q.version+'|'+q.id
+ const taskFamily=version=>typeof equivalentTaskVersion==='function'?equivalentTaskVersion(version):version
+ const draftKey=q=>JSON.stringify(session.code)+'|'+taskFamily(q.version)+'|'+q.id
  function draft(q){
-  const k=JSON.stringify(session.code)+'|'+q.version+'|'+q.exposure
+  const k=JSON.stringify(session.code)+'|'+taskFamily(q.version)+'|'+q.exposure
   session.tokens??={}
   return session.drafts[draftKey(q)]??={text:'',token:session.tokens[k]??=uid(),submitted:false}
  }
@@ -3385,7 +3393,7 @@ const Learning=window.Learning=(()=>{
  function revisit(index,record){
   const h=history(lesson()+'/'+index),t=h[record]
   if(!t||classroom)return
-  if(t.version===PATH_VERSION&&M.stage[t.stage]&&['pre','post','retry','review'].includes(t.stage)){
+  if(taskFamily(t.version)===taskFamily(PATH_VERSION)&&M.stage[t.stage]&&['pre','post','retry','review'].includes(t.stage)){
    const list=bankFor(row(),index,t.level,t.stage),n=list.findIndex(q=>q.id===t.id)
    if(n>=0&&draft(list[n]).saved&&!reserved(list[n])){
     go(t.stage,index,t.level,n)
@@ -3435,7 +3443,7 @@ const Learning=window.Learning=(()=>{
  }
  function simulator(){
   const live=session.practice?.['p'+session.code]
-  if(!teacher&&live&&live.version===PATH_VERSION)return timed(live)
+  if(!teacher&&live&&taskFamily(live.version)===taskFamily(PATH_VERSION))return timed(live)
   return '<h2 id="pathTitle" tabindex="-1">تدريب من إعداد بَيان</h2><section class="noprint"><p>محاكاة قابلة للضبط. لم يُثبت سريان مواصفة النهائي لعام ٢٠٢٦/٢٠٢٧. الأعداد والوقت هنا للتدريب. تتغيّر الدرجات بحسب معايير كل سؤال.</p>'+
     '<div class="pathGrid"><label>الفصل<select id="simTerm" onchange="Learning.term(+this.value)">'+[1,2].map(v=>'<option value="'+v+'" '+(config.semester===v?'selected':'')+'>'+N(v)+'</option>').join('')+'</select></label>'+
     '<label>الدقائق<input id="simTime" type="number" min="5" max="300" value="'+config.minutes+'"></label>'+

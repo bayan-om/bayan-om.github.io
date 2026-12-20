@@ -616,6 +616,13 @@ function symbol(name) {
   )
 }
 const isPoem = location.pathname.endsWith('poet.html')
+// This pair of builds has byte-identical task data across all 101 banks.
+// Only saved drafts, exposure keys and active attempts share their identity.
+// Keep the true build ID in the activity and marks history. Other versions
+// remain distinct, including any future change to lessons or grading.
+function equivalentTaskVersion(version) {
+  return version === 'f07a2db2cb92dce2' ? '398cfdcaecf74f68' : version
+}
 let classroom = false
 function iconControl(id, icon, title, action) {
   return (
@@ -1243,6 +1250,78 @@ function goReview(id){
 })()
 
 ;
+// ---- library-home.js ----
+// The landing page represents the whole curriculum. Resuming any one lesson
+// requires a deliberate action by the teacher and does not appear in projection.
+function searchArabic(input) {
+  return norm(String(input ?? '').normalize('NFKD'))
+    .replace(/[\p{M}ـ]/gu, '').replace(/ٱ/g, 'ا')
+    .replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+    .replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c))
+    .replace(/\s+/g, ' ').trim()
+}
+function libraryBook(k) {
+  const total = idx(k).length
+  return '<button type="button" data-volume="'+k+'" onclick="chooseBook(\''+k+'\')" aria-pressed="false">' +
+    '<span class="volumeArt" aria-hidden="true" data-book="'+k+'"><span></span></span>' +
+    '<span class="volumeName"><strong>'+esc(titles[k])+'</strong><small>'+semester(k)+'</small>' +
+    '<span class="volumeCount">'+N(total)+' درسًا</span></span>' + symbol('back')+'</button>'
+}
+function renderLibraryHome() {
+  const scoped = shelfView && shelfView !== 'all' ? idx(shelfView) : catalog
+  const branches = [...new Set(scoped.map(r => r.cat))]
+  const last = profile.visited && getC(profile.recent)
+  const axes = catalog.reduce((n,r) => n+r.axes.length,0)
+  return '<section id="libraryHome" class="noprint" aria-labelledby="libraryTitle">' +
+    '<div class="homeCopy"><div class="homeEyebrow">مساحة المعلّم <span>·</span> الصف الثاني عشر</div>' +
+    '<h1 id="libraryTitle">مكتبة بَيان</h1>' +
+    '<div class="homeNumbers"><span>'+N(catalog.length)+' درس</span><span>'+N(axes)+' محورًا</span><span>'+N(catalog.length)+' فيلم</span></div>' +
+    '<div class="homeSearch" role="search">' +
+    '<input id="find" type="search" autocomplete="off" aria-label="بحث في جميع الدروس" aria-controls="lessonList" placeholder="ابحث باسم الدرس أو رقم الصفحة" oninput="rowsC()" onkeydown="if(event.key===\'Enter\'){event.preventDefault();toLessons()}">' +
+    '<button id="submitSearch" type="button" aria-label="عرض جميع الدروس" onclick="toLessons()">'+symbol('search')+'</button></div>' +
+    '<div class="homeActions private"><button type="button" id="filmShelf" onclick="openFilmShelf()">'+ic('play')+' مكتبة الأفلام</button>' +
+    (last?B('متابعة آخر درس '+symbol('back'),"openC('"+last.id+"')",'lastLesson'):'') +
+    '</div></div>' +
+    '<div class="libraryWindows" aria-hidden="true"><span></span><span></span><span></span></div></section>' +
+    '<section id="homeBooks" class="noprint" aria-labelledby="volumesTitle">' +
+    '<div class="volumesBar"><h2 id="volumesTitle">الكتب الدراسية</h2>' +
+    '<button type="button" id="allLessons" data-volume="all" onclick="chooseBook(\'all\')" aria-pressed="false">جميع الدروس '+symbol('back')+'</button></div>' +
+    '<div class="browse">'+Object.keys(titles).map(libraryBook).join('')+'</div></section>' +
+    '<section id="lessonList" aria-labelledby="hList" hidden>' +
+    '<div class="heading filterRow"><h2 tabindex="-1" id="hList" aria-live="polite"></h2>' +
+    '<div class="row noprint"><select id="cat" autocomplete="off" aria-label="الفرع" onchange="rowsC()">'+
+    '<option value="">كل الفروع</option>'+branches.map(cat=>'<option>'+esc(cat)+'</option>').join('')+
+    '</select>'+B('العودة إلى الكتب','openShelf()','plain')+'</div></div>' +
+    '<div id="rows" class="listview"></div></section>' +
+    '<div class="homeInstall private noprint"><small>الشروح والأنشطة من إعداد بَيان، وهي قيد المراجعة التربوية.</small>'+
+    '<button type="button" data-add-bayan>إضافة بَيان للشاشة الرئيسية</button></div>'
+}
+// Provide the complete index on paper without mounting invisible lesson buttons
+// in the default screen view or altering an existing filter or query.
+window.addEventListener('beforeprint',()=>{
+  if($('#lessonList')?.hidden)$('#rows').innerHTML=catalog.map(rowBtn).join('')
+})
+window.addEventListener('afterprint',()=>{
+  if($('#lessonList')?.hidden)$('#rows').innerHTML=''
+})
+// Register after the router so in-window shortcuts use the new view.
+// Initial loading of #favorites is handled by the main router.
+window.addEventListener('DOMContentLoaded',()=>{
+  const handleShortcut=()=>{
+    if(location.hash==='#find'){
+      if($('dialog')?.open)closePop()
+      $('#find')?.focus()
+    }
+    if(location.hash==='#favorites'){
+      history.replaceState(null,'',location.href.split('#')[0])
+      if(!classroom)starList()
+    }
+  }
+  window.addEventListener('hashchange',handleShortcut)
+  handleShortcut()
+})
+
+;
 // ---- library.js ----
 const titles = { m1: 'المؤنس', f1: 'المفيد', m2: 'المؤنس', f2: 'المفيد' },
   semester = (k) => (k.endsWith('1') ? 'الفصل الأول' : 'الفصل الثاني'),
@@ -1319,13 +1398,15 @@ function starList() {
 }
 // Keep only the in-page search session. Nothing is written to browser storage or the URL.
 let returnList = null
+// Empty on the home page, a book key or 'all' while browsing a chosen list.
+let shelfView = ''
 // Keep the teacher's search only in this tab. Never reveal it on leaving fullscreen.
 let privateShelf = null
 function switchShelfPrivacy(on) {
   const field=$('#find'), branch=$('#cat')
   if(on){
     if(field && branch && (field.value || branch.value)){
-      privateShelf={book:profile.book,query:field.value,cat:branch.previousBranch ?? branch.value}
+      privateShelf={book:profile.book,view:shelfView,query:field.value,cat:branch.previousBranch ?? branch.value}
     } else if(returnList) {
       privateShelf={...returnList}
     }
@@ -1348,6 +1429,7 @@ function restoreShelfPrivacy(restore) {
   $('#restoreShelf')?.remove()
   if(restore){
     profile.book=last.book
+    shelfView=last.view || ''
     shelf()
     $('#cat').value=last.cat
     $('#find').value=last.query
@@ -1362,7 +1444,7 @@ function protectShelfOnLeave(){
   const input=$('#find'), select=$('#cat')
   if(input && select){
     if(!classroom && (input.value.trim() || select.value)){
-      privateShelf={book:profile.book,query:input.value,cat:select.previousBranch ?? select.value}
+      privateShelf={book:profile.book,view:shelfView,query:input.value,cat:select.previousBranch ?? select.value}
     }
     input.value=''
     select.value=''
@@ -1376,9 +1458,9 @@ function protectShelfOnLeave(){
 }
 function openC(id, view) {
   const field = $('#find'), branch = $('#cat')
-  const fromList = field && branch && !$('dialog').open && (field.value.trim() || branch.value)
+  const fromList = field && branch && !$('dialog').open && (field.value.trim() || branch.value || shelfView)
   returnList = !classroom && fromList && view === 'row' && id !== 'm1-16'
-    ? {id, query:field.value, cat:branch.previousBranch ?? branch.value, book:profile.book}
+    ? {id, query:field.value, cat:branch.previousBranch ?? branch.value, book:profile.book,view:shelfView}
     : null
   closePop()
   profile.visited = true
@@ -1398,24 +1480,13 @@ function toggleC() {
   lessonC()
   $('.unitTop .chip').focus()
 }
-function banner(row, opening) {
-  const poem = row.id === 'm1-16'
-  const prompt = poem ? 'هل غادر المتنبّي حزنه حين بدأ يفخر بنفسه؟' : row.axes[0][0]
+function banner(row) {
   return (
-    '<section class="wide" style="--art:url(cover.svg)"><div><small>' +
-    (opening ? '<span class="lastFlag">' + (profile.visited ? 'آخر درس' : 'درس مختار للمعلّم') +
-      '</span> <span class="lastSource">' + tag(row) + '</span>' : esc(row.cat)) +
-    '</small><h1>' +
-    esc(row.t) +
-    '</h1><p>' +
-    esc(prompt) +
+    '<section class="wide" style="--art:url(cover.svg)"><div><small>' + esc(row.cat) +
+    '</small><h1>' + esc(row.t) + '</h1><p>' + esc(row.axes[0][0]) +
     '</p><div class="actions">' +
-    (opening
-      ? B(ic('play') + (profile.visited ? ' متابعة التحضير' : ' فتح الدرس'), "openC('" + row.id + "')", 'gold') +
-        (poem
-          ? B(ic('network') + ' محاور القصيدة', "openC('m1-16', 'axes')", 'glass')
-          : bookLink(row))
-      : (classroom?B(ic('play')+' عرض الدرس','toolC(0)','gold'):Learning.teacher()?B(ic('play')+' ابدأ الحصّة','startSession()','gold'):B(ic('play')+' ابدأ التعلّم','Learning.go("pre")','gold')) + BayanCinema.button() + bookLink(row)) +
+    (classroom?B(ic('play')+' عرض الدرس','toolC(0)','gold'):Learning.teacher()?B(ic('play')+' ابدأ الحصّة','startSession()','gold'):B(ic('play')+' ابدأ التعلّم','Learning.go("pre")','gold')) +
+    BayanCinema.button() + bookLink(row) +
     '</div></div></section>'
   )
 }
@@ -1441,60 +1512,35 @@ async function openFilmShelf() {
 }
 function openShelf() {
   returnList = null
-  jump('')
+  shelfView=''
+  if (course || location.hash) return jump('')
+  shelf()
+  focusMain()
+  scrollTo(0,0)
 }
 function shelf() {
-  let x = getC(profile.recent) || catalog[0]
-  $('main').innerHTML =
-    banner(x, true) +
-    '<div class="bayanInstall noprint private"><small>مساحة المعلّم · اللغة العربية للصف الثاني عشر في عُمان</small><div class="filmShelfActions"><button type="button" id="filmShelf" onclick="openFilmShelf()">'+
-    '<svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="4" width="20" height="16" rx="4"/><path fill="currentColor" stroke="none" d="M10 8v8l6-4z"/></svg>مكتبة الأفلام</button><button type="button" data-add-bayan>إضافة بَيان للشاشة الرئيسية</button></div></div>' +
-    '<div class="heading shelf"><h2 class="section">الكتب الدراسية</h2><small>' +
-    N(catalog.length) +
-    ' موضوعًا  /  فصلان دراسيان</small></div>' +
-    '<div class="browse">' +
-    Object.keys(titles)
-      .map((k) =>
-        B(
-          '<span class="bookicon" data-book="' +
-            k +
-            '">' +
-            symbol('books') +
-            '</span><span>' +
-            titles[k] +
-            '<small>' +
-            semester(k) +
-            ' · ' +
-            N(idx(k).length) +
-            '<span class="lessonCount"> درسًا</span></small></span><i>' +
-            symbol('check') +
-            '</i>',
-          "chooseBook('" + k + "')",
-          profile.book == k ? 'selected' : '',
-        ),
-      )
-      .join('') +
-    '</div><div class="heading filterRow"><h2 id="hList" aria-live="polite"></h2><div class="row"><label class="search">' +
-    symbol('search') +
-    '<input type="search" id="find" autocomplete="off" oninput="rowsC()" placeholder="ابحث في جميع الدروس…" aria-label="بحث في جميع الدروس"></label><select aria-label="الفرع" id="cat" autocomplete="off" onchange="rowsC()"><option value="">كل الفروع</option>' +
-    [...new Set(idx(profile.book).map((x) => x.cat))].map((s) => '<option>' + esc(s) + '</option>').join('') +
-    '</select></div></div><div id="rows" class="listview"></div><p class="mini muted">الشروح والأنشطة من إعداد بَيان، وهي قيد المراجعة التربوية.</p>'
-  $$('.browse button').forEach((b) => b.setAttribute('aria-pressed', b.classList.contains('selected')))
+  $('main').innerHTML = renderLibraryHome()
   if(privateShelf && !classroom){
-    $('.filterRow').insertAdjacentHTML('afterend','<div id="restoreShelf" class="actions private noprint" role="group" aria-label="البحث الخاص قبل العرض">'+
+    $('.browse').insertAdjacentHTML('beforebegin','<div id="restoreShelf" class="actions private noprint" role="group" aria-label="البحث الخاص قبل العرض">'+
       B('استعادة البحث الخاص','restoreShelfPrivacy(true)')+B('تجاهل البحث السابق','restoreShelfPrivacy(false)','plain')+'</div>')
   }
   rowsC()
 }
 function chooseBook(k) {
-  profile.book = k
-  persist()
+  if(!Object.hasOwn(titles,k) && k!=='all')return
+  shelfView=k
+  if(k!=='all'){profile.book=k;persist()}
   shelf()
-  $('.browse .selected').focus({ preventScroll: true })
+  toLessons()
+}
+function toLessons(){
+  if(!searchArabic($('#find').value) && !shelfView){chooseBook('all');return}
+  const head=$('#hList')
+  head.focus({preventScroll:true})
+  head.scrollIntoView({block:'start'})
 }
 function rowsC() {
-  const q = norm($('#find').value.trim()), branch = $('#cat')
-  // Search spans all four books. Preserve the branch for when the query clears.
+  const q = searchArabic($('#find').value), branch = $('#cat')
   if (q && !branch.disabled) {
     branch.previousBranch = branch.value
     branch.value = ''
@@ -1504,16 +1550,23 @@ function rowsC() {
   }
   branch.disabled = !!q
   const c = branch.value
-  let list = q
-    ? catalog.filter((x) =>
-        norm(
-          [x.t, x.cat, x.idea, x.objective, x.vocabulary, ...x.axes.flatMap((a) => a.slice(0, 3))].join(' '),
-        ).includes(q),
-      )
-    : idx(profile.book).filter((x) => !c || x.cat == c)
-  $('#hList').textContent =
-    (q ? 'نتائج البحث في الكتب الأربعة' : titles[profile.book] + ' • ' + semester(profile.book)) + ' (' + N(list.length) + ')'
-  $('#rows').innerHTML = list.map(rowBtn).join('') || '<p>لم نجد مطابقًا. جرّبي كلمة أقصر.</p>'
+  const all = shelfView === 'all' || !shelfView
+  const byPage = /^(?:ص(?:فحه)?\s*)?([0-9]+)$/.exec(q)
+  const list = q
+    ? catalog.filter(x => byPage ? x.p===Number(byPage[1]) : searchArabic(
+        [x.t,x.cat,x.idea,x.objective,x.vocabulary,...x.axes.flatMap(a=>a.slice(0,3))].join(' ')
+      ).includes(q))
+    : (all?catalog:idx(shelfView)).filter(x=>!c||x.cat===c)
+  $('#lessonList').hidden=!q&&!shelfView
+  $('#hList').textContent = (q ? 'نتائج البحث في الكتب الأربعة' : all ? 'جميع الدروس' : titles[shelfView]+' • '+semester(shelfView))+' ('+N(list.length)+')'
+  $('#rows').innerHTML = !q&&!shelfView ? '' : list.map(rowBtn).join('') || '<p class="noLessons">لم نجد درسًا مطابقًا. جرّب كلمة أقصر أو رقم الصفحة.</p>'
+  for(const button of $$('.browse button,#allLessons')){
+    const active=!q && button.dataset.volume===shelfView
+    button.classList.toggle('selected',active)
+    button.setAttribute('aria-pressed', String(active))
+  }
+  $('#homeBooks').hidden=!!q
+  $('#submitSearch').setAttribute('aria-label',q?'انتقل إلى نتائج البحث':shelfView?'انتقل إلى قائمة الدروس':'عرض جميع الدروس')
 }
 let toolsReady, navVersion=0
 function loadLessonTools(){
@@ -1546,7 +1599,7 @@ async function routeC() {
     work = undefined
     const origin = classroom ? null : returnList
     returnList = null
-    if (origin) profile.book = origin.book
+    if (origin) {profile.book = origin.book; shelfView=origin.view || ''}
     shelf()
     if (origin) {
       $('#find').value = origin.query
@@ -1604,7 +1657,7 @@ function lessonC() {
       'chip' + (fav(course) ? ' saved' : ''),
     ) +
     '</div>' +
-    banner(course, false) +
+    banner(course) +
     Learning.home(toolsGrid())
   focusMain()
 }
@@ -1849,10 +1902,9 @@ window.addEventListener('hashchange', routeC)
 if (
   !location.hash &&
   !profile.visited &&
-  profile.recent === 'm1-16' &&
   profile.book === 'm1' &&
   !profile.star.length &&
-  $('#rows .entry')
+  $('#libraryHome')
 ) {
   navC()
   $$('.browse button').forEach((b) => b.setAttribute('aria-pressed', b.classList.contains('selected')))

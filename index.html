@@ -3792,6 +3792,187 @@ if (location.protocol === 'https:' || location.protocol === 'http:') {
 }
 
 </style>
+<style>
+/* A single, curriculum-wide entrance. Images are bundled with the offline shelf. */
+@media screen {
+  #libraryHome {
+    position:relative; isolation:isolate; overflow:hidden;
+    display:grid; grid-template-columns:1.14fr 1fr; gap:3.5%;
+    padding:0 4%; margin:24px auto 0; border-radius:26px;
+    background:radial-gradient(ellipse at 19% 113%,#16857c 0,transparent 60%),
+      linear-gradient(117deg,#07313b 8%,#063639 59%,#073339);
+    color:#fffaf0; box-shadow:0 8px 22px #002d3610;
+  }
+  #libraryHome::before {
+    content:"";position:absolute; inset:0; z-index:-1; opacity:.12;
+    background:repeating-radial-gradient(circle at 28% 108%,transparent 0 28px,#f3c37880 29px,transparent 30px 46px);
+    mask-image:linear-gradient(90deg,#000 0%,#000 35%,transparent 63%);
+  }
+  #libraryHome .homeCopy {padding:36px 0 34px; align-self:center; min-width:0}
+  .homeEyebrow {display:flex; align-items:center; gap:10px; font-size:17px; color:#ffda9b; font-weight:700}
+  .homeEyebrow::before {content:""; display:block; width:24px; height:1px; background:currentColor}
+  #libraryTitle {margin:5px 0 3px; font-size:clamp(46px,5vw,72px); line-height:1.26; color:#fffaf1; font-weight:800}
+  .homeNumbers {display:flex; align-items:center; flex-wrap:wrap; gap:0; font-size:19px; font-weight:500; color:#def3ed}
+  .homeNumbers span {line-height:1.35}
+  .homeNumbers span+span {margin-inline-start:15px; padding-inline-start:15px; border-inline-start:1px solid #b9e8d061}
+  .homeSearch {
+    background:white; border-radius:15px; display:flex; align-items:center; max-width:535px;
+    margin-top:23px; padding:5px; gap:4px; box-shadow:0 4px 16px #00191c29; color-scheme:light
+  }
+  .homeSearch:focus-within {outline:3px solid #f8c373; outline-offset:3px}
+  #libraryHome #find {color:#102e32; background:transparent; border:0; box-shadow:none; outline:none; border-radius:10px;
+    flex:1; min-width:0; width:100%; padding:5px 13px; font-size:18px; line-height:1.45; height:48px}
+  #libraryHome #find::placeholder {color:#506768; opacity:1}
+  #submitSearch {padding:0; width:48px; height:48px; min-height:0; color:white; background:#00645b; border:0; border-radius:11px}
+  #submitSearch:hover {background:#014941}
+  .homeActions {display:flex; margin-top:17px; flex-wrap:wrap; gap:9px; align-items:center}
+  #libraryHome .homeActions button {margin:0; font-size:17px; font-weight:700; min-height:46px;
+    padding:8px 18px; gap:9px; border-radius:12px; line-height:1.5}
+  #libraryHome #filmShelf {background:#ffd18a; border:1px solid #ffd18a; color:#123635; flex-wrap:nowrap}
+  #libraryHome #filmShelf:hover {background:#ffe3b7}
+  #libraryHome .lastLesson {color:white; border:1px solid #a8d3cd70; background:transparent}
+  #libraryHome .lastLesson:hover {background:#ffffff17}
+  #libraryHome button:focus-visible {outline:3px solid #ffcd7e;outline-offset:4px}
+  #libraryHome .homeActions svg {height:19px; width:19px}
+  .libraryWindows {
+    position:relative; display:flex; align-items:end; gap:4%; padding:30px 0 0; direction:ltr;
+    justify-content:center; min-height:100%; pointer-events:none;
+  }
+  .libraryWindows::before,.libraryWindows::after {
+    content:""; position:absolute; top:16%; left:14%; width:21px; height:27px; background:#ffdc99;
+    clip-path:polygon(50% 0,60% 36%,100% 50%,60% 60%,50% 100%,39% 60%,0 50%,39% 36%)
+  }
+  .libraryWindows::after {top:13%; left:auto; right:13%; width:15px;height:19px}
+  .libraryWindows > span {
+    display:block; position:relative; width:28%; height:75%; border-radius:999px 999px 0 0;
+    background:linear-gradient(0deg,#052e388f 0,transparent 37%),var(--view) var(--at,center) /cover;
+    box-shadow:0 0 0 5px #063d3e, 0 0 0 6px #eed19eb8,0 0 25px #001f2780;
+  }
+  .libraryWindows > span:first-child {--view:url('films/stills/m2-16-wide.jpg'); --at:53% 50%}
+  .libraryWindows > span:nth-child(2) {height:92%; width:34%; --view:url('films/stills/m2-117-wide.jpg'); --at:51% 50%}
+  .libraryWindows > span:last-child {--view:url('films/stills/f1-14-wide.jpg'); --at:50% 50%}
+  #homeBooks[hidden], #lessonList[hidden] {display:none}
+  .volumesBar {display:flex; align-items:center; justify-content:space-between; gap:8px; margin:28px 0 14px}
+  #volumesTitle {font-size:26px; margin:0; line-height:1.4}
+  #allLessons {background:transparent; color:var(--teal); border:0; padding:6px 0; gap:8px; font-size:17px; margin:0}
+  #allLessons:hover, #allLessons.selected {text-decoration:underline; text-underline-offset:5px}
+  #homeBooks .browse {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); margin:0; gap:14px}
+  #homeBooks .browse button {display:flex; flex-wrap:nowrap; justify-content:flex-start; align-items:center;
+    padding:21px 17px; min-width:0; gap:16px; line-height:1.47; text-align:start; margin:0}
+  .volumeName {display:block; padding:0; line-height:1.42}
+  .volumeName strong {display:block; font-weight:800; font-size:23px}
+  #homeBooks .volumeName small,.volumeCount {display:block; font-size:16px; color:var(--quiet); font-weight:500; margin:1px 0}
+  .volumeCount {font-size:14px; color:var(--teal); font-weight:700}
+  #homeBooks .browse button>svg {width:19px; height:19px; margin-inline-start:auto; color:var(--teal); flex-shrink:0}
+  .volumeArt {
+    --jacket:#08615a; --gilt:#fce2aa; color:var(--gilt); position:relative; display:grid; place-items:center;
+    width:57px; height:80px; flex-shrink:0; border-radius:4px 8px 8px 4px;
+    background:linear-gradient(90deg,transparent 0 82%,#0002 85%,#fff2 87%,#0002 100%),var(--jacket);
+    box-shadow:inset 0 2px 0 #ffffff30, inset 1px 0 0 #0001, 0 2px 0 #fffae7,0 3px 0 #b49e7f, 0 5px 0 var(--jacket),0 8px 13px #1e303222
+  }
+  .volumeArt[data-book="f1"] {--jacket:#974c33}
+  .volumeArt[data-book="m2"] {--jacket:#204d73}
+  .volumeArt[data-book="f2"] {--jacket:#60425e}
+  .volumeArt::before {content:""; position:absolute; inset:8% 24% 8% 8%; border:1px solid; border-radius:3px; opacity:.72}
+  .volumeArt span {width:33%; aspect-ratio:1; border:1px solid; position:relative; margin-right:15%}
+  .volumeArt span::before {content:""; position:absolute; inset:-1px; border:1px solid; transform:rotate(45deg)}
+  .volumeArt span::after {content:""; position:absolute; inset:34%; background:currentColor; transform:rotate(45deg)}
+  #lessonList {margin:24px 0 10px}
+  #lessonList .filterRow {flex-wrap:wrap; gap:12px}
+  #lessonList .filterRow .row {display:flex; align-items:center; gap:8px; flex-wrap:wrap}
+  #lessonList #hList {scroll-margin-top:15px}
+  #lessonList #cat:disabled {display:none}
+  .noLessons {padding:12px 20px; color:var(--quiet)}
+  .homeInstall {display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; padding:22px 0 8px; gap:6px 12px}
+  .homeInstall small {color:var(--quiet);font-size:14px}
+  .homeInstall button {font-size:15px; padding:5px 14px; color:var(--teal); background:transparent; border:none}
+  .homeInstall button:hover {text-decoration:underline}
+  @media(max-width:1100px) {
+    #homeBooks .browse button {padding:18px 12px; gap:11px}
+    #homeBooks .browse button>svg {display:none}
+    .volumeArt {width:48px; height:70px}
+    .volumeName strong {font-size:21px}
+    #homeBooks .volumeName small {font-size:15px}
+    .libraryWindows {gap:5%}
+  }
+  @media(max-width:900px) {
+    #homeBooks .browse {grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px}
+    #homeBooks .browse button>svg {display:block}
+    #homeBooks .browse button {padding:15px 18px; gap:18px}
+    #libraryHome {grid-template-columns:1.25fr 1fr; gap:4%; margin-top:17px}
+    #libraryHome .homeCopy {padding:28px 0}
+    .homeNumbers {font-size:17px}
+    #libraryHome .homeActions button {padding:8px 11px; font-size:16px}
+    .libraryWindows {padding-top:0; height:92%; align-self:end; min-height:0}
+    .libraryWindows > span {height:70%}
+    .libraryWindows > span:nth-child(2) {height:88%}
+    .libraryWindows::before,.libraryWindows::after {top:10%}
+    #libraryHome #find {font-size:16px}
+  }
+  @media(max-width:700px) {
+    #libraryHome {display:block; padding:0 5%; margin-top:14px; border-radius:20px}
+    #libraryHome .homeCopy {padding:22px 0 19px}
+    #libraryTitle {font-size:clamp(37px,7.3vw,48px); margin:7px 0}
+    .homeEyebrow {font-size:14px; gap:6px}
+    .homeEyebrow::before {display:none}
+    .homeNumbers {font-size:15px}
+    .homeNumbers span+span {padding-inline-start:8px; margin-inline-start:8px}
+    .homeSearch {margin-top:19px; max-width:100%; position:relative; border-radius:13px; z-index:1}
+    #libraryHome #find {padding-inline:8px; height:43px}
+    #submitSearch {width:43px; height:43px}
+    .homeActions {margin-top:13px; gap:9px}
+    #libraryHome .homeActions button {font-size:15px; padding:7px 12px; min-height:43px; gap:6px}
+    .libraryWindows {position:absolute; top:12px; left:4%; width:32%; height:145px; gap:7%; z-index:-1;
+      mask-image:linear-gradient(#000 0 64%,transparent 100%)}
+    .libraryWindows > span {height:74%; box-shadow:0 0 0 2px #063d3e,0 0 0 3px #eed19eb8}
+    .libraryWindows > span:nth-child(2) {height:96%}
+    .libraryWindows::before,.libraryWindows::after {height:14px; width:11px; top:5%}
+    .volumesBar {margin:18px 0 10px}
+    #volumesTitle {font-size:22px}
+    #allLessons {font-size:16px}
+    #homeBooks .browse {gap:10px}
+    #homeBooks .browse button {padding:14px 12px; gap:12px; border-radius:15px}
+    #homeBooks .browse button>svg {display:none}
+    .volumeArt {width:40px; height:57px}
+    .volumeName strong {font-size:19px}
+    #homeBooks .volumeName small,.volumeCount {font-size:14px}
+    .homeInstall {padding-top:14px;justify-content:center;text-align:center}
+    .homeInstall small {order:2}
+  }
+  @media(max-width:440px) {
+    #homeBooks .browse button {padding:13px 8px; gap:9px}
+    .volumeArt {width:35px; height:52px}
+    .libraryWindows {width:27%; height:130px}
+    #libraryHome .homeActions button {padding-inline:9px; font-size:14px}
+    #libraryHome #find {padding-inline:4px}
+    #libraryHome #find::placeholder {font-size:15px}
+    #volumesTitle {font-size:20px}
+    #allLessons {font-size:15px}
+  }
+  @media(max-width:365px) {
+    nav .brand, nav .navLibrary {white-space:nowrap; overflow-wrap:normal}
+    nav .navLibrary span {display:none}
+    nav .navLibrary svg {display:block; width:20px}
+    nav .navLibrary,nav .navStars {width:31px; padding-inline:2px}
+    nav .navRight {gap:2px}
+    #libraryHome {padding-inline:4%}
+    .libraryWindows {opacity:.88; width:22%; left:3%}
+    .homeEyebrow {font-size:13px;gap:4px}
+    .homeNumbers span+span {padding-inline-start:6px; margin-inline-start:6px}
+    .homeNumbers {font-size:14px}
+    #libraryHome #find::placeholder {font-size:14px}
+    #homeBooks .browse button {gap:7px; padding:11px 7px}
+    #homeBooks .volumeName small,.volumeCount {font-size:13px}
+    .volumeArt {width:29px; height:46px}
+    #libraryHome .lastLesson svg {display:none}
+  }
+}
+@media print {
+  #lessonList[hidden] {display:block!important}
+  #libraryHome,#homeBooks,.homeInstall {display:none!important}
+}
+
+</style>
 <script src="index-bundle.js" defer></script>
 </head>
 <body>
@@ -3802,7 +3983,7 @@ if (location.protocol === 'https:' || location.protocol === 'http:') {
   <div class="bpSubject"><strong>اللغة العربية</strong><span>الصف الثاني عشر</span></div>
   <span class="bpKind"></span></div>
 </div>
-<main id="content" tabindex="-1"><section class="wide" style="--art:url(cover.svg)"><div><small><span class="lastFlag">درس مختار للمعلّم</span> <span class="lastSource">المؤنس • الفصل الأول • ص ١٦</span></small><h1>ما أبتغي جلّ أن يُسمّى</h1><p>هل غادر المتنبّي حزنه حين بدأ يفخر بنفسه؟</p><div class="actions"><button class="gold" onclick="openC('m1-16')"><svg
+<main id="content" tabindex="-1"><section id="libraryHome" class="noprint" aria-labelledby="libraryTitle"><div class="homeCopy"><div class="homeEyebrow">مساحة المعلّم <span>·</span> الصف الثاني عشر</div><h1 id="libraryTitle">مكتبة بَيان</h1><div class="homeNumbers"><span>١٠١ درس</span><span>٢٢١ محورًا</span><span>١٠١ فيلم</span></div><div class="homeSearch" role="search"><input id="find" type="search" autocomplete="off" aria-label="بحث في جميع الدروس" aria-controls="lessonList" placeholder="ابحث باسم الدرس أو رقم الصفحة" oninput="rowsC()" onkeydown="if(event.key==='Enter'){event.preventDefault();toLessons()}"><button id="submitSearch" type="button" aria-label="عرض جميع الدروس" onclick="toLessons()"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" aria-hidden="true"><circle cx="10.3" cy="10.3" r="7"/><path d="m16 16 5 5"/></svg></button></div><div class="homeActions private"><button type="button" id="filmShelf" onclick="openFilmShelf()"><svg
   class="lucide lucide-play"
   xmlns="http://www.w3.org/2000/svg"
   width="24"
@@ -3816,515 +3997,7 @@ if (location.protocol === 'https:' || location.protocol === 'http:') {
 >
   <path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" />
 </svg>
- فتح الدرس</button><button class="glass" onclick="openC('m1-16', 'axes')"><svg
-  class="lucide lucide-network"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <rect x="16" y="16" width="6" height="6" rx="1" />
-  <rect x="2" y="16" width="6" height="6" rx="1" />
-  <rect x="9" y="2" width="6" height="6" rx="1" />
-  <path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3" />
-  <path d="M12 12V8" />
-</svg>
- محاور القصيدة</button></div></div></section><div class="bayanInstall noprint private"><small>مساحة المعلّم · اللغة العربية للصف الثاني عشر في عُمان</small><div class="filmShelfActions"><button type="button" id="filmShelf" onclick="openFilmShelf()"><svg aria-hidden="true" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="4" width="20" height="16" rx="4"/><path fill="currentColor" stroke="none" d="M10 8v8l6-4z"/></svg>مكتبة الأفلام</button><button type="button" data-add-bayan>إضافة بَيان للشاشة الرئيسية</button></div></div><div class="heading shelf"><h2 class="section">الكتب الدراسية</h2><small>١٠١ موضوعًا  /  فصلان دراسيان</small></div><div class="browse"><button class="selected" onclick="chooseBook('m1')"><span class="bookicon" data-book="m1"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" aria-hidden="true"><path d="M3 4v16m5-16v16m4-16v16m4-15 5 14M3 7h5m-5 9h5"/></svg></span><span>المؤنس<small>الفصل الأول · ٣٥<span class="lessonCount"> درسًا</span></small></span><i><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></i></button><button class="" onclick="chooseBook('f1')"><span class="bookicon" data-book="f1"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" aria-hidden="true"><path d="M3 4v16m5-16v16m4-16v16m4-15 5 14M3 7h5m-5 9h5"/></svg></span><span>المفيد<small>الفصل الأول · ١٦<span class="lessonCount"> درسًا</span></small></span><i><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></i></button><button class="" onclick="chooseBook('m2')"><span class="bookicon" data-book="m2"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" aria-hidden="true"><path d="M3 4v16m5-16v16m4-16v16m4-15 5 14M3 7h5m-5 9h5"/></svg></span><span>المؤنس<small>الفصل الثاني · ٣٣<span class="lessonCount"> درسًا</span></small></span><i><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></i></button><button class="" onclick="chooseBook('f2')"><span class="bookicon" data-book="f2"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" aria-hidden="true"><path d="M3 4v16m5-16v16m4-16v16m4-15 5 14M3 7h5m-5 9h5"/></svg></span><span>المفيد<small>الفصل الثاني · ١٧<span class="lessonCount"> درسًا</span></small></span><i><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></i></button></div><div class="heading filterRow"><h2 id="hList" aria-live="polite">المؤنس • الفصل الأول (٣٥)</h2><div class="row"><label class="search"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" aria-hidden="true"><circle cx="10.3" cy="10.3" r="7"/><path d="m16 16 5 5"/></svg><input type="search" id="find" autocomplete="off" oninput="rowsC()" placeholder="ابحث في جميع الدروس…" aria-label="بحث في جميع الدروس"></label><select aria-label="الفرع" id="cat" autocomplete="off" onchange="rowsC()"><option value="">كل الفروع</option><option>الأدب والنصوص</option><option>الأدب والنصوص • أبو الطيب المتنبي</option><option>إثراء</option><option>ملحق</option><option>المطالعة</option><option>التعبير</option></select></div></div><div id="rows" class="listview"><button class="entry" onclick="openC('m1-12', 'row')"><span class="code" data-lesson="m1-12">١٢</span><span>أبو الطيب المتنبي<small>الأدب والنصوص<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ١٢</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-16', 'row')"><span class="code" data-lesson="m1-16">١٦</span><span>ما أبتغي جلّ أن يُسمّى<small>الأدب والنصوص • أبو الطيب المتنبي<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ١٦</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-22', 'row')"><span class="code" data-lesson="m1-22">٢٢</span><span>من خصائص شعر المتنبي<small>إثراء<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ٢٢</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-24', 'row')"><span class="code" data-lesson="m1-24">٢٤</span><span>عندما جاء المتنبي «ملأ الدنيا وشغل الناس»<small>إثراء<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ٢٤</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-28', 'row')"><span class="code" data-lesson="m1-28">٢٨</span><span>من الأدب الأندلسي<small>الأدب والنصوص<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ٢٨</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-32', 'row')"><span class="code" data-lesson="m1-32">٣٢</span><span>سلوتم وبقينا نحن عشاقا<small>الأدب والنصوص<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ٣٢</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-38', 'row')"><span class="code" data-lesson="m1-38">٣٨</span><span>وصف الطبيعة في الشعر الأندلسي<small>إثراء<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ٣٨</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-42', 'row')"><span class="code" data-lesson="m1-42">٤٢</span><span>أدب المقامات<small>الأدب والنصوص<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ٤٢</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-47', 'row')"><span class="code" data-lesson="m1-47">٤٧</span><span>المقامة القريضية<small>الأدب والنصوص<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ٤٧</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-55', 'row')"><span class="code" data-lesson="m1-55">٥٥</span><span>المقامة الصحارية<small>الأدب والنصوص<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ٥٥</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-63', 'row')"><span class="code" data-lesson="m1-63">٦٣</span><span>مصطلح السرد في المقامة<small>إثراء<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ٦٣</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-65', 'row')"><span class="code" data-lesson="m1-65">٦٥</span><span>قراءة أولى لمقامات البرواني<small>إثراء<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ٦٥</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-72', 'row')"><span class="code" data-lesson="m1-72">٧٢</span><span>مصادر العقل العربي الإسلامي<small>الأدب والنصوص<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ٧٢</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-76', 'row')"><span class="code" data-lesson="m1-76">٧٦</span><span>من سورة فاطر<small>الأدب والنصوص<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ٧٦</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-81', 'row')"><span class="code" data-lesson="m1-81">٨١</span><span>الشك واليقين<small>الأدب والنصوص<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ٨١</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-86', 'row')"><span class="code" data-lesson="m1-86">٨٦</span><span>المنحى العقلي عند الجاحظ<small>إثراء<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ٨٦</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-89', 'row')"><span class="code" data-lesson="m1-89">٨٩</span><span>علاقة ما بين الشريعة والعقل<small>إثراء<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ٨٩</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-91', 'row')"><span class="code" data-lesson="m1-91">٩١</span><span>ملحق فصل (عقل) في المعجم المفهرس لمعاني القرآن الكريم<small>ملحق<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ٩١</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-100', 'row')"><span class="code" data-lesson="m1-100">١٠٠</span><span>في غرور المطامع<small>الأدب والنصوص<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ١٠٠</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-104', 'row')"><span class="code" data-lesson="m1-104">١٠٤</span><span>الزهد بين أبي نواس وأبي العتاهية<small>إثراء<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ١٠٤</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-107', 'row')"><span class="code" data-lesson="m1-107">١٠٧</span><span>الصنعة الشعرية عند أبي العتاهية<small>إثراء<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ١٠٧</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-115', 'row')"><span class="code" data-lesson="m1-115">١١٥</span><span>خراب القيروان<small>الأدب والنصوص<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ١١٥</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-120', 'row')"><span class="code" data-lesson="m1-120">١٢٠</span><span>الغريب<small>إثراء<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ١٢٠</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-122', 'row')"><span class="code" data-lesson="m1-122">١٢٢</span><span>غرناطة<small>إثراء<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ١٢٢</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-124', 'row')"><span class="code" data-lesson="m1-124">١٢٤</span><span>المرأة والمجتمع<small>المطالعة<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ١٢٤</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-126', 'row')"><span class="code" data-lesson="m1-126">١٢٦</span><span>إسماعيل والمجتمع<small>المطالعة<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ١٢٦</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-129', 'row')"><span class="code" data-lesson="m1-129">١٢٩</span><span>صناعة المستقبل<small>المطالعة<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ١٢٩</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-132', 'row')"><span class="code" data-lesson="m1-132">١٣٢</span><span>الموسيقى التقليدية هويّة وتراث<small>المطالعة<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ١٣٢</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-138', 'row')"><span class="code" data-lesson="m1-138">١٣٨</span><span>منهجية التعبير<small>التعبير<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ١٣٨</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-143', 'row')"><span class="code" data-lesson="m1-143">١٤٣</span><span>التلخيص (١)<small>التعبير<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ١٤٣</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-146', 'row')"><span class="code" data-lesson="m1-146">١٤٦</span><span>التلخيص (٢) المرأة والمجتمع<small>التعبير<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ١٤٦</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-150', 'row')"><span class="code" data-lesson="m1-150">١٥٠</span><span>التحقيق الصحفي (الشباب وأوقات الفراغ)<small>التعبير<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ١٥٠</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-153', 'row')"><span class="code" data-lesson="m1-153">١٥٣</span><span>فن الإلقاء<small>التعبير<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ١٥٣</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-159', 'row')"><span class="code" data-lesson="m1-159">١٥٩</span><span>تحليل فقرة • الزهد في الأدب العربي<small>التعبير<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ١٥٩</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button><button class="entry" onclick="openC('m1-161', 'row')"><span class="code" data-lesson="m1-161">١٦١</span><span>تدريب على تحليل نص أدبي<small>التعبير<span class="rowOrigin"> · المؤنس · الفصل الأول</span></small></span><span class="push tag">المؤنس • الفصل الأول • ص ١٦١</span><svg
-  class="lucide lucide-chevron-left"
-  xmlns="http://www.w3.org/2000/svg"
-  width="24"
-  height="24"
-  viewBox="0 0 24 24"
-  fill="none"
-  stroke="currentColor"
-  stroke-width="2"
-  stroke-linecap="round"
-  stroke-linejoin="round"
->
-  <path d="m15 18-6-6 6-6" />
-</svg>
-</button></div><p class="mini muted">الشروح والأنشطة من إعداد بَيان، وهي قيد المراجعة التربوية.</p></main>
+ مكتبة الأفلام</button></div></div><div class="libraryWindows" aria-hidden="true"><span></span><span></span><span></span></div></section><section id="homeBooks" class="noprint" aria-labelledby="volumesTitle"><div class="volumesBar"><h2 id="volumesTitle">الكتب الدراسية</h2><button type="button" id="allLessons" data-volume="all" onclick="chooseBook('all')" aria-pressed="false">جميع الدروس <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button></div><div class="browse"><button type="button" data-volume="m1" onclick="chooseBook('m1')" aria-pressed="false"><span class="volumeArt" aria-hidden="true" data-book="m1"><span></span></span><span class="volumeName"><strong>المؤنس</strong><small>الفصل الأول</small><span class="volumeCount">٣٥ درسًا</span></span><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button><button type="button" data-volume="f1" onclick="chooseBook('f1')" aria-pressed="false"><span class="volumeArt" aria-hidden="true" data-book="f1"><span></span></span><span class="volumeName"><strong>المفيد</strong><small>الفصل الأول</small><span class="volumeCount">١٦ درسًا</span></span><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button><button type="button" data-volume="m2" onclick="chooseBook('m2')" aria-pressed="false"><span class="volumeArt" aria-hidden="true" data-book="m2"><span></span></span><span class="volumeName"><strong>المؤنس</strong><small>الفصل الثاني</small><span class="volumeCount">٣٣ درسًا</span></span><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button><button type="button" data-volume="f2" onclick="chooseBook('f2')" aria-pressed="false"><span class="volumeArt" aria-hidden="true" data-book="f2"><span></span></span><span class="volumeName"><strong>المفيد</strong><small>الفصل الثاني</small><span class="volumeCount">١٧ درسًا</span></span><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button></div></section><section id="lessonList" aria-labelledby="hList" hidden><div class="heading filterRow"><h2 tabindex="-1" id="hList" aria-live="polite">جميع الدروس (١٠١)</h2><div class="row noprint"><select id="cat" autocomplete="off" aria-label="الفرع" onchange="rowsC()"><option value="">كل الفروع</option><option>الأدب والنصوص</option><option>الأدب والنصوص • أبو الطيب المتنبي</option><option>إثراء</option><option>ملحق</option><option>المطالعة</option><option>التعبير</option><option>النحو</option><option>الصرف</option><option>البلاغة</option><option>العروض</option><option>نص إثرائي</option><option>تطبيق متكامل</option></select><button class="plain" onclick="openShelf()">العودة إلى الكتب</button></div></div><div id="rows" class="listview"></div></section><div class="homeInstall private noprint"><small>الشروح والأنشطة من إعداد بَيان، وهي قيد المراجعة التربوية.</small><button type="button" data-add-bayan>إضافة بَيان للشاشة الرئيسية</button></div></main>
 <dialog aria-label="بَيان"><div id="popup"></div><form method="dialog"><button>إغلاق</button></form></dialog>
 <div id="live" role="status"></div>
 <noscript>تحتاج مكتبة بَيان إلى تفعيل جافاسكربت في المتصفح.</noscript>
