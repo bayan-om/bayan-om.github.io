@@ -1,32 +1,164 @@
 ;
 // ---- listening.js ----
-function speakPanel(s) {
-  return (
-    '<h3>قراءة بواسطة الجهاز</h3>' +
-    box('<span id="speechText">' + esc(s) + '</span>') +
-    '<div class="actions">' +
-    B('استمع', 'speakText()') +
-    B('توقّف', 'window.speechSynthesis?.cancel()') +
-    '</div><p id="speechStatus" role="status">يتطلب صوتًا عربيًا محليًا مثبتًا على الجهاز.</p>'
-  )
-}
-function speakText() {
-  const voice = window.speechSynthesis?.getVoices().find((x) => x.localService && x.lang.startsWith('ar'))
-  if (!voice) {
-    $('#speechStatus').textContent = 'لم يُعثر على صوت عربي محلي. النصّ متاح للقراءة.'
-    return
+// The picker never uploads a file. Discard the FileList immediately, including
+// the displayed name, and release each temporary URL when its panel closes.
+const HumanReading = (() => {
+  const tracks = new Map(), active = new Map()
+  const isAudio = file => file.type.startsWith('audio/') ||
+    (!file.type && /\.(mp3|m4a|aac|wav|ogg|opus|flac)$/i.test(file.name))
+  const failure = 'تعذّر تشغيل الملف هنا. جرّب تسجيلًا بصيغة أخرى أو شغّله في مشغّل الجهاز وتابع النص.'
+  function release(player) {
+    if (!active.has(player)) return
+    player.onended = player.onplay = player.onerror = null
+    player.pause()
+    player.removeAttribute('src')
+    player.load()
+    player.hidden = true
+    if (active.get(player).startsWith('blob:')) URL.revokeObjectURL(active.get(player))
+    active.delete(player)
   }
-  const utterance = new SpeechSynthesisUtterance($('#speechText').innerText)
-  utterance.voice = voice
-  utterance.lang = voice.lang
-  speechSynthesis.cancel()
-  const status=$('#speechStatus')
-  utterance.onstart=()=>{if(status)status.textContent='قراءة بصوت الجهاز. راجع الضبط والنطق مع المعلمة.'}
-  utterance.onend=()=>{if(status)status.textContent='انتهت القراءة.'}
-  utterance.onerror=e=>{if(status)status.textContent=['interrupted','canceled'].includes(e.error)?'توقّفت القراءة.':'تعذّرت القراءة. النصّ متاح أعلاه.'}
-  speechSynthesis.speak(utterance)
-}
+  function attach(player, file, status) {
+    release(player)
+    const url = typeof file === 'string' ? file : URL.createObjectURL(file)
+    active.set(player, url)
+    player.onplay = () => solo(player)
+    player.onerror = () => {
+      if (active.get(player) === url && player.error) status.textContent = url.startsWith('blob:') ? failure : 'تعذّر تشغيل التسجيل المرفق. تابع النص مع قارئ حيّ أو اختر تسجيلًا بشريًا من جهازك.'
+    }
+    player.hidden = false
+    player.src = url
+  }
+  function clip(input, remove = false) {
+    const section = input.closest('.humanClip')
+    const player = section.querySelector('audio'), status = section.querySelector('[role="status"]')
+    const file = remove ? null : input.files[0]
+    if (!file && !remove) return
+    section.querySelector('input').value = ''
+    release(player)
+    section.querySelector('.clearClip').hidden = true
+    if (remove) {
+      status.textContent = 'أُزيل التسجيل من المشغّل. يمكنك متابعة القراءة الحيّة.'
+      section.querySelector('input').focus()
+      return
+    }
+    if (!isAudio(file)) {
+      status.textContent = 'اختر ملفًا صوتيًا لقراءة بشرية.'
+      return
+    }
+    attach(player, file, status)
+    section.querySelector('.clearClip').hidden = false
+    status.textContent = 'اضغط تشغيل للاستماع إلى التسجيل الذي اخترته.'
+  }
+  function clear() {
+    for (const player of active.keys()) release(player)
+    tracks.clear()
+  }
+  function showVerse(n, play = false) {
+    const player = $('#verseAudio'), status = $('#speechStatus')
+    if (!player || !V[n - 1]) return
+    i = n
+    release(player)
+    $('#verseNumber').textContent = N(n)
+    $('#speechText').innerHTML = verse(n)
+    $('#verseFileLabel').textContent = 'اختر تسجيلًا بشريًا للبيت ' + N(n)
+    $('#verseCount').textContent = 'تسجيلاتك المحلية · ' + N(tracks.size) + ' من ' + N(V.length)
+    $('#removeVerse').disabled = !tracks.has(n)
+    $('#removeAll').disabled = !tracks.size
+    for (const el of $$('#verseReader [data-verse]')) {
+      const k = +el.dataset.verse
+      el.classList.toggle('selected', k === n)
+      el.setAttribute('aria-pressed', String(k === n))
+      el.textContent = 'البيت ' + N(k) + (tracks.has(k) ? ' · من جهازي' : '')
+    }
+    const local = tracks.has(n)
+    $('#verseSource').textContent = local ? 'تسجيل من جهازك' : 'قراءة مسجّلة · صوت آلي'
+    status.textContent = 'تسجيل البيت ' + N(n) + (play ? '' : ' · اضغط تشغيل للاستماع.')
+    player.setAttribute('aria-label', 'تسجيل البيت ' + N(n))
+    attach(player, local ? tracks.get(n) : 'voice/' + n + '.mp3', status)
+    speed()
+    player.onended = () => {
+      if ($('#verseLoop').checked) {
+        player.currentTime = 0
+        startPlayer(player, status)
+      } else if ($('#verseNext').checked && n < V.length) {
+        showVerse(n + 1, true)
+      } else status.textContent = 'انتهت قراءة البيت ' + N(n) + '.'
+    }
+    if (play) startPlayer(player, status)
+  }
+  function speed() {
+    const player = $('#verseAudio')
+    player.defaultPlaybackRate = player.playbackRate = +$('#verseRate').value
+  }
+  function startPlayer(player, status) {
+    const url = active.get(player)
+    player.play().catch(err => {
+      if (url !== active.get(player)) return
+      status.textContent = err.name === 'NotAllowedError' ? 'اضغط تشغيل لمتابعة الاستماع.' : failure
+    })
+  }
+  function add(input, many = false) {
+    const files = Array.from(input.files)
+    input.value = ''
+    if (!files.length) return
+    const chosen = new Map(), duplicate = new Set()
+    for (const file of files) {
+      if (!isAudio(file)) continue
+      const name = file.name.replace(/[٠-٩]/g, c => String('٠١٢٣٤٥٦٧٨٩'.indexOf(c)))
+      const match = name.match(/^(\d+)\.[^.]+$/)
+      const k = many ? (match && +match[1]) : i
+      if (!k || k > V.length) continue
+      if (chosen.has(k)) duplicate.add(k)
+      chosen.set(k, file)
+    }
+    for (const k of duplicate) chosen.delete(k)
+    for (const [k, file] of chosen) tracks.set(k, file)
+    if (chosen.size) showVerse(chosen.has(i) ? i : Math.min(...chosen.keys()))
+    if (files.length > chosen.size) $('#speechStatus').textContent =
+      'أُضيف ' + N(chosen.size) + ' من ' + N(files.length) +
+      '. اختر تسجيلات صوتية، وللمجموعة سمِّ كلّ ملف برقم بيت مختلف من ١ إلى ١٩.'
+  }
+  function remove(all) {
+    if (all) tracks.clear()
+    else tracks.delete(i)
+    showVerse(i)
+  }
+  function solo(player) {
+    for (const other of document.querySelectorAll('audio')) if (other !== player) other.pause()
+  }
+  function readRate(select) {
+    const player = $('#speechAudio')
+    player.defaultPlaybackRate = player.playbackRate = +select.value
+  }
+  function missing() {
+    const status = $('#speechStatus')
+    if (status) status.textContent = 'تعذّر تشغيل التسجيل المرفق. تابع النص مع قارئ حيّ أو اختر تسجيلًا بشريًا من جهازك.'
+  }
+  return { clear, clip, showVerse, add, speed, remove, solo, readRate, missing }
+})()
+window.clearHumanReadings = HumanReading.clear
+window.addEventListener('pagehide', HumanReading.clear)
 
+function humanClip(label) {
+  return '<section class="humanClip noprint box"><label>' + esc(label) +
+    '<input type="file" accept="audio/*" style="display:block;width:100%;min-width:0" onchange="HumanReading.clip(this)"></label>' +
+    '<p role="status">اختر تسجيلًا بشريًا من جهازك إن توفر. يبقى الملف على الجهاز ويُفصل عند مغادرة النشاط.</p>' +
+    '<audio hidden controls preload="metadata" aria-label="' + esc(label) + '" style="width:100%"></audio>' +
+    '<button type="button" hidden class="clearClip" onclick="HumanReading.clip(this,true)">إزالة من المشغّل</button></section>'
+}
+function speakPanel(s) {
+  const note = course.id === 'f2-223' && s.includes('بعد خروجه') ?
+    '<p><strong>تنبيه على الملخّص المسموع</strong> عبارة «بعد خروجه» استنتاج. في المفيد، الفصل الثاني، ص ٢٢٣، يرد النداء بالكنية بعد ردّ الأخطل على القسّ.</p>' : ''
+  return '<h3>قراءة مسجّلة · صوت آلي</h3>' + box('<span id="speechText">' + esc(s) + '</span>') + note +
+    '<div class="noprint"><audio id="speechAudio" aria-label="استمع إلى التسجيل المرفق" controls preload="metadata" style="width:100%" src="intro/' +
+    esc(course.id) + '.mp3" onplay="HumanReading.solo(this)" onerror="HumanReading.missing()"></audio>' +
+    '<p id="speechStatus" role="status">اضغط تشغيل للاستماع. راجع نطق الكلمات مع المعلّم.</p>' +
+    '<div class="actions"><label>السرعة <select id="readingRate" onchange="HumanReading.readRate(this)">' +
+    [0.75,1,1.25].map(x=>'<option value="'+x+'"'+(x===1?' selected':'')+'>'+N(x)+'×</option>').join('') +
+    '</select></label><label><input type="checkbox" id="readingLoop" onchange="document.getElementById(\'speechAudio\').loop=this.checked"> كرّر القراءة</label></div></div>' +
+    '<h3>قراءة حيّة</h3><p>ليقرأ أحدكما الفقرة ويحدّد الآخر الفكرة الأهمّ مما سمع. تبادلا الدورين وجرّبا وقفة مختلفة عند اكتمال المعنى.</p>' +
+    D('استمع إلى قارئ من تسجيلاتك', humanClip('اختر تسجيلًا بشريًا للفقرة'))
+}
 
 ;
 // ---- review.js ----
@@ -49,7 +181,9 @@ function standardsPanel() {
         (fields[skill] || 'لا نفترض لهذا النشاط وزنًا امتحانيًا مستقلًّا من الجدول.') +
         '</p>' +
         '<p>النماذج المولّدة هنا تدريب على الدرس. تختلف شروط الشواهد بحسب الفرع. يجوز للمعلم صياغة نص النحو والصرف. راجعي شروط كل فرع.</p>' +
-        '<a target="_blank" rel="noopener noreferrer" href="https://site.moe.gov.om/images/library/file/Book863887.pdf#page=45">مواصفة النهائي في وثيقة التقويم</a>' +
+        '<a target="_blank" rel="noopener noreferrer" href="https://home.moe.gov.om/images/library/file/Book863887.pdf#page=45">مواصفة النهائي في وثيقة التقويم</a>' +
+        '<p>في <a target="_blank" rel="noopener noreferrer" href="https://home.moe.gov.om/images/library/file/book-1796550508-9997.pdf#page=26">الوثيقة العامة للتقويم ص ٢٦</a> للغة العربية في الصف الثاني عشر ٣٠٪ للتقويم المستمر و٧٠٪ للنهائي. لا يحدّد هذا التقسيم توزيع الفروع في الورقة الحالية.</p>' +
+        '<p>للاختبارات القصيرة راجع <a target="_blank" rel="noopener noreferrer" href="https://home.moe.gov.om/images/library/file/Book905666.pdf#page=4">ضوابط الملحق ص ٤</a>. صُغ أسئلة جديدة للطلبة، ولا تنقل بنود نماذج الملحق إلى الاختبار.</p>' +
         historicalExamples() + '<h3>دبلوم التعليم العام • الدور الأول ٢٠٢٣/٢٠٢٤</h3>' +
         [
           'ورد في البند ٦ طلب ترتيب أربع مراحل. قارن تنظيم الوقائع بالعلاقات السببية في الدرس.',
@@ -139,7 +273,7 @@ function shortPaper(){
    '<p>للصف الثاني عشر اختباران ورقيان في المدرسة، لكلّ منهما حصّة وعشر درجات. أدخلي مجموع درجات أسئلتك في كل فرع لمقارنة الورقة بالجدول.</p>'+
    '<label>الورقة <select id="shortTest" onchange="showWeights(this.selectedIndex)"><option>الاختبار الأوّل</option><option>الاختبار الثاني</option></select></label>'+
    '<div id="shortFields">'+weightInputs(0)+'</div><p id="shortStatus" role="status">أدخلي درجات الفروع الأربعة.</p>'+
-   '<p><a target="_blank" rel="noreferrer" href="https://site.moe.gov.om/images/library/file/Book863887.pdf#page=21">وثيقة المادّة، الصفحات ٢٠–٢٢</a> · لا تُستعمَل أسئلة الملحق مع الطلبة. تقتصر المقارنة على مجاميع الفروع. راجعي يدويًا طول النصّ ومعايير كلّ مفردة، وخصّصي درجة كاملة للمفردة الموضوعية وللاستخراج وفق إرشادات الملحق ص٤. استبدلي شواهد الكتاب بنصوص خارجية حيث تطلب الوثيقة ذلك.</p>')+'</div>'
+   '<p><a target="_blank" rel="noreferrer" href="https://home.moe.gov.om/images/library/file/Book863887.pdf#page=21">وثيقة المادّة، الصفحات ٢٠–٢٢</a> · لا تُستعمَل أسئلة الملحق مع الطلبة. تقتصر المقارنة على مجاميع الفروع. راجعي يدويًا طول النصّ ومعايير كلّ مفردة، وخصّصي درجة كاملة للمفردة الموضوعية وللاستخراج وفق إرشادات الملحق ص٤. استبدلي شواهد الكتاب بنصوص خارجية حيث تطلب الوثيقة ذلك.</p>')+'</div>'
 }
 function weightInputs(k){
  return (k===1?'<p>يخصّص جدول ص٢٠ للبلاغة ثلاث درجات، بينما يظهر في عنوان البلاغة في <a target="_blank" rel="noreferrer" href="https://home.moe.gov.om/images/library/file/Book905666.pdf#page=85">الملحق ص٨٥</a> درجتان. كما يورد المفتاح «جاء» في ١٣ أ دون ورودها في بدائل <a target="_blank" rel="noreferrer" href="https://home.moe.gov.om/images/library/file/Book905666.pdf#page=83">ص ٨٣</a>. راجعي المشرف قبل اعتماد الورقة أو المفتاح.</p>':'')+
@@ -199,7 +333,7 @@ function examSubjectNote(){
  const v=examSubjectWeights[course.id]
  if(!v)return ''
  const value=Array.isArray(v)?'الأمر ٤ درجات والنهي درجتان':esc(course.t)+' · '+N(v)+' من '+(['f1-70','f1-77','f1-86','f1-93','f2-212','f2-223'].includes(course.id)?'١٢ في البلاغة':'٢٥ في النحو والصرف')
- return '<div id="subjectWeight" class="box"><strong>النهائي ٢٠٢٥/٢٠٢٦ · الفصل '+(course.book==='f1'?'الأول':'الثاني')+'</strong><p>'+value+'</p><a href="https://site.moe.gov.om/images/library/file/Book863887.pdf#page=48" target="_blank" rel="noreferrer">جدول الموضوعات ص ٤٧</a><p>هذا الوزن للموضوع في ذلك الجدول. يظلّ تقدير تدريبات الدرس منفصلًا.</p></div>'
+ return '<div id="subjectWeight" class="box"><strong>النهائي ٢٠٢٥/٢٠٢٦ · الفصل '+(course.book==='f1'?'الأول':'الثاني')+'</strong><p>'+value+'</p><a href="https://home.moe.gov.om/images/library/file/Book863887.pdf#page=48" target="_blank" rel="noreferrer">جدول الموضوعات ص ٤٧</a><p>هذا الوزن للموضوع في ذلك الجدول. يظلّ تقدير تدريبات الدرس منفصلًا.</p></div>'
 }
 const referenceLengths=[
  ['المطالعة · نثر',150,200,'كلمة','نص خارجي بخط ١٦.'],
@@ -249,12 +383,30 @@ function practiceTools(){
   '<p>نموذج محلي للتدريب وفق وثيقة ٢٠٢٥/٢٠٢٦ ص ١٠–١٣ و٤٨. من أصل ٣٠ للتقويم المستمر، للشفوي ٥ وللتعبير ٥ ولكل ورقة قصيرة ١٠.</p>'+
   '<label>المهمّة <select id="practiceMode" onchange="changePracticeRubric()"><option>عرض شفوي</option><option>تعبير وظيفي</option><option>تعبير إبداعي</option></select></label>'+
   '<p>لا تُحفظ هذه الدرجات. تغيير المهمة يمسح مسودة التقدير.</p><div id="practiceSheet">'+practiceRubric(0)+'</div>'+
-  '<a href="https://site.moe.gov.om/images/library/file/Book863887.pdf#page=11" target="_blank" rel="noreferrer">معايير العرض والتعبير في وثيقة المادة</a>')+'</div>'
+  '<a href="https://home.moe.gov.om/images/library/file/Book863887.pdf#page=11" target="_blank" rel="noreferrer">معايير العرض والتعبير في وثيقة المادة</a>')+'</div>'
 }
 function changePracticeRubric(){
  $('#practiceSheet').innerHTML=practiceRubric($('#practiceMode').selectedIndex)
 }
 
+;
+// ---- brand.js ----
+// Shared across the main lesson tools and the separate poetry page.
+// The images and complete Office fonts load only if a file is requested.
+const BayanBrand = Object.freeze({
+  name:'بَيان',
+  font:'Tajawal',
+  ink:'122F39', sea:'0A3943', teal:'00645E', mint:'E5F4EF',
+  gold:'FFCF86', ochre:'81521B', sand:'FFF4DF', quiet:'4D656B',
+  line:'D6E2DF', paper:'FFFFFF', canvas:'F5F6F2',
+  subject:'اللغة العربية', grade:'الصف الثاني عشر',
+  async load(kind, template=false) {
+    const scripts=['identity', kind]
+    if(template && kind==='word') scripts.push('slides') // supplies JSZip for DOTX
+    await Promise.all(scripts.map(requireExport))
+    return BayanOffice
+  }
+})
 
 ;
 // ---- exports.js ----
@@ -342,193 +494,101 @@ function exportActions() {
     B('ورقة الطالب Word', 'officeExport("word",false,this)') +
     (classroom ? '' : B('دليل التصحيح Word', 'officeExport("word",true,this)')) +
     B('عرض PowerPoint', 'officeExport("slides",false,this)') +
-    '</div>'
+    '</div>'+officeTemplates()
   )
 }
 async function officeExport(kind, teacher, el) {
   const original = el.textContent
-  if(teacher && classroom)return
+  const valid=()=>el.isConnected && (!teacher || (!classroom && Learning.teacher()))
+  if(!valid())return
   const packet = lessonPacket(Number($('#variant')?.value??0),Number($('#printLevel')?.value??-1))
   el.disabled = true
   el.textContent = 'جارٍ الإعداد…'
   try {
     await requireExport(kind)
-    if(teacher && classroom)return
-    if (kind === 'word') await writeDoc(packet, teacher)
-    else await writeDeck(packet)
+    if(!valid())return
+    if (kind === 'word') await writeDoc(packet, teacher, valid)
+    else await writeDeck(packet,valid)
   } catch (e) {
     console.error(e)
-    modal('تعذّر إنشاء الملف. تأكّد من وجود مكتبات التصدير في مجلد التطبيق ثم حاول مجددًا.')
+    if(valid())modal('تعذّر إنشاء الملف. تأكّد من وجود مكتبات التصدير في مجلد التطبيق ثم حاول مجددًا.')
   } finally {
     el.disabled = false
     el.textContent = original
   }
 }
 async function prepFile(button){
-  if(classroom)return
+  const valid=()=>!classroom && Learning.teacher() && button.isConnected
+  if(!valid())return
   const packet=lessonPacket()
   packet.parts=[]
   packet.notes=isPoem?lessons.map(([name,text],j)=>name+'\n'+(state.notes[j]??text)).join('\n') : $('textarea[aria-label="تحضير الحصة"]').value
   button.disabled=true
   try{
     await requireExport('word')
-    if(!classroom&&button.isConnected)await writeDoc(packet,true)
+    if(valid())await writeDoc(packet,true,valid)
   }catch{
-    if(!classroom)modal('تعذر تنزيل التحضير. تحققي من مكتبة التصدير.')
+    if(valid())modal('تعذّر تنزيل التحضير. تأكّد من وجود مكتبة التصدير.')
   }finally{button.disabled=false}
 }
-async function writeDoc(packet, teacher) {
-  const { Document, Packer, Paragraph, TextRun, AlignmentType, Footer, PageNumber } = docx
-  const content = []
-  const para = (text, size = 26, bold = false, color = '143537', together = false) =>
-    new Paragraph({
-      bidirectional: true,
-      alignment: AlignmentType.RIGHT,
-      keepNext: together,
-      keepLines: true,
-      spacing: { after: 110, line: 380 },
-      children: [
-        new TextRun({
-          text,
-          font: 'Tajawal',
-          size,
-          sizeComplexScript: size,
-          bold,
-          boldComplexScript: bold,
-          rightToLeft: true,
-          color,
-          language: { value: 'ar-OM', bidirectional: 'ar-OM' },
-        }),
-      ],
-    })
-  content.push(
-    para('بَيان    /    ' + packet.source, 23, true, '02665D', true),
-    para(packet.title, 38, true, '103C39', true),
-    para(
-      packet.notes!==undefined?'تحضير الحصّة    /    نسخة خاصة بالمعلمة':teacher
-        ? 'دليل المعلمة    /    درجتان لكل سؤال'
-        : 'الاسم ...........................................     الصف ....................',
-      26,
-      true,
-    ),
-  )
-  if(packet.notes!==undefined){
-    for(const line of packet.notes.split(/\r?\n/)){
-      const heading=line.trim().length>0&&line.trim().length<=35
-      content.push(para(line||' ',heading?29:26,heading,heading?'04665F':'143537',false))
-    }
-  }
-  if(!teacher && packet.notes===undefined && packet.id!=='m1-16')
-    content.push(para('تدريب بكتاب مفتوح. ارجع إلى نص الدرس وموضع كل شاهد في المقرّر.',23,false,'143537',true))
-  for (const [partIndex,part] of packet.parts.entries()) {
-    content.push(para(teacher || packet.id==='m1-16'?part.title:'المحور '+N(partIndex+1), 31, true, '04665F', true), para((!teacher && part.studentRef)||part.ref, 23, false, '81511F', true))
-    part.qs.forEach(({ q, a, criteria, options, level, passage, rationale }, j) => {
-      content.push(para(N(j+1)+'  ·  '+ bands[level + 1] + '   ' + q, 26, true, '173B38', true))
-      if(passage)for(const line of passage.split('\n'))content.push(para(line,24,false,'143537',true))
-      if(options)content.push(para(options.map((v,i)=>'أبجد'[i]+' ـ '+v).join('     '),24,false,'143537',true))
-      if (teacher) content.push(para(a+(rationale?' · '+rationale:''),26,false,'143537',true), para(criteria, 22, false, '735026'))
-      else
-        content.push(
-          para(
-            '..............................................................................................................', 26, false, '143537', true,
-          ),
-          para(
-            '..............................................................................................................',
-          ),
-        )
-    })
-  }
-  const doc = new Document({
-    creator: 'بَيان',
-    title: packet.title,
-    sections: [
-      {
-        properties: { page: { margin: { top: 1040, bottom: 1040, left: 1140, right: 1140 } } },
-        footers: {
-          default: new Footer({
-            children: [
-              new Paragraph({
-                bidirectional: true,
-                children: [
-                  new TextRun({
-                    text: 'بَيان     /     تدريب مقترح     /     ',
-                    font: 'Tajawal',
-                    rightToLeft: true,
-                  }),
-                  new TextRun({ children: [PageNumber.CURRENT] }),
-                ],
-              }),
-            ],
-          }),
-        },
-        children: content,
-      },
-    ],
-  })
-  const blob = await Packer.toBlob(doc)
-  if(teacher&&classroom)return
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob)
-  a.download = 'bayan-' + packet.id + (packet.notes!==undefined?'-preparation':teacher ? '-teacher' : '-student') + '.docx'
+function deliverOffice({file,name}){
+  const a=document.createElement('a')
+  const url=URL.createObjectURL(file)
+  a.href=url
+  a.download=name
+  document.body.appendChild(a)
   a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 10000)
+  a.remove()
+  setTimeout(()=>URL.revokeObjectURL(url),30000)
 }
-async function writeDeck(packet) {
-  const pptx = new PptxGenJS()
-  let officeFont = 'Arial'
-  try {
-    const native = new FontFace('BayanNativeOffice', 'local("Tajawal")')
-    await native.load()
-    officeFont = 'Tajawal'
-  } catch {}
-  pptx.layout = 'LAYOUT_WIDE'
-  pptx.rtlMode = true
-  pptx.author = 'بَيان'
-  pptx.title = packet.title
-  pptx.theme = { headFontFace: officeFont, bodyFontFace: officeFont, lang: 'ar-OM' }
-  function page(kicker, title, body, accent = false) {
-    const s = pptx.addSlide()
-    s.background = { color: accent ? '063C3C' : 'F4F8F6' }
-    const text = (value, y, h, size, color, bold = false) =>
-      s.addText(value, {
-        x: 1,
-        y,
-        w: 11.3,
-        h,
-        fontFace: officeFont,
-        lang: 'ar-OM',
-        rtlMode: true,
-        align: 'right',
-        valign: 'middle',
-        color,
-        fontSize: size,
-        bold,
-        margin: 0,
-        fit: 'shrink',
-        breakLine: false,
-      })
-    text(kicker, 0.6, 0.66, 18, accent ? 'FFD28A' : '85571C', true)
-    text(title, 1.45, 1.65, title.length > 48 ? 32 : 39, accent ? 'FFFFFF' : '074F4C', true)
-    text(body, 3.12, 3.04, body.length > 245 ? 22 : body.length > 185 ? 25 : body.length > 112 ? 29 : 31, accent ? 'F2F8F5' : '182F30')
-    text('بَيان    /    ' + packet.source, 6.45, 0.58, 15, accent ? 'B8DAD4' : '385E58')
-  }
-  page(
-    'اللغة العربية    /    الصف الثاني عشر',
-    packet.title,
-    packet.parts.map((p) => p.title).join('   •   '),
-    true,
-  )
-  for (const [j, p] of packet.parts.entries()) {
-    page('المحور ' + N(j + 1), p.title, p.text)
-    page(p.ref, 'اقرأ وحلّل', p.idea)
-    const topic=p.qs.find(item=>item.level===1)||p.qs[0]
-    if(topic.passage){
-      const lines=topic.passage.split('\n')
-      for(let at=0;at<lines.length;at+=2)page('نصّ للمناقشة',p.title,lines.slice(at,at+2).join('\n'))
-    }
-    page('فكّر، ثم ناقش زميلك', p.title, topic.q+(topic.options?'\n'+topic.options.map((v,i)=>'أبجد'[i]+' ـ '+v).join('   '):''), true)
-  }
-  return pptx.writeFile({ fileName: 'bayan-' + packet.id + '.pptx', compression: true })
+async function writeDoc(packet, teacher, active=()=>true) {
+  // The exam view replaces #pathPaper whenever the key, selected form or
+  // role changes. A pending download belongs only to the view that asked.
+  const paper=packet.practice?$('#pathPaper'):null
+  const valid=()=>active() && (!(teacher||packet.practice) || (!classroom&&Learning.teacher())) &&
+    (!packet.practice || (paper?.isConnected && paper===$('#pathPaper')))
+  if(!valid())return
+  const library=await BayanBrand.load('word')
+  if(!valid())return
+  const out=await library.word(packet,teacher)
+  if(valid())deliverOffice(out)
+}
+async function writeDeck(packet,valid=()=>true) {
+  const library=await BayanBrand.load('slides')
+  if(!valid())return
+  const out=await library.slides(packet)
+  if(valid())deliverOffice(out)
+}
+function officeTemplates(){
+  if(classroom || !Learning.teacher())return ''
+  return '<details class="noprint bayanTemplates"><summary>قوالب بَيان القابلة للتعديل</summary>'+
+    '<p>افتح القالب لبدء ملف جديد، ثم استبدل العناوين والنصوص بمحتوى حصّتك. يحتفظ القالب الأصلي بتنسيقه.</p>'+
+    '<div class="actions">'+B('قالب عرض PowerPoint','bayanTemplate("presentation",this)')+
+    B('قالب تحضير Word','bayanTemplate("plan",this)')+
+    B('قالب ورقة عمل Word','bayanTemplate("worksheet",this)')+
+    B('قالب دليل التصحيح Word','bayanTemplate("key",this)')+'</div></details>'
+}
+async function bayanTemplate(kind,el){
+  const valid=()=>!classroom && Learning.teacher() && el.isConnected
+  if(!valid() || !['presentation','plan','worksheet','key'].includes(kind))return
+  const label=el.textContent
+  el.disabled=true
+  el.textContent='جارٍ إعداد القالب…'
+  try{
+    const deck=kind==='presentation', teacher=kind!=='worksheet'
+    const library=await BayanBrand.load(deck?'slides':'word',true)
+    if(!valid())return
+    const packet={title:'عنوان الدرس',source:'اسم الكتاب، الفصل الدراسي، الصفحة',id:'template',parts:[]}
+    if(kind==='plan')packet.notes=''
+    else if(!deck)packet.parts=[{title:'عنوان المحور',ref:'موضع الشاهد في الكتاب',qs:Array.from({length:3},()=>({
+      q:'اكتب نصّ السؤال هنا.',a:'اكتب إجابة مقبولة هنا.',criteria:'حدّد معيار التصحيح والدرجة المستحقّة.'
+    }))}]
+    const out=deck?await library.slides(packet,true):await library.word(packet,teacher,kind)
+    if(valid())deliverOffice(out)
+  }catch(error){
+    console.error(error)
+    if(valid())modal('تعذّر فتح القالب. تأكّد من فكّ ضغط جميع مجلّدات بَيان ثم أعد المحاولة.')
+  }finally{el.disabled=false;el.textContent=label}
 }
 function worksheetPanel() {
   return (
@@ -733,7 +793,7 @@ const BayanTutor = (() => {
   function activity(d, level) {
     const criteria = poemCriteria(level + 1)
     if (!d.verse) {
-      const item = typeof bankFor === 'function' ? bankFor(d.row, d.axis, level)[0] : null
+      const item = typeof practiceBank === 'function' ? bankFor(d.row, d.axis, level)[0] : null
       return {
         ref: d.ref, q: d.prompts[level], a: d.row.axes[d.axis][4 + 2 * level],
         criteria: item?.criteria || criteria, hint: item?.hint || guides[level + 1],
@@ -1025,7 +1085,7 @@ const BayanGames = (() => {
       // Distractors, evidence and answer are from the same revised exercise.
       const deck=course.axes.flatMap((a,i)=>bankFor(course,i,0).filter(x=>x.options).map(x=>({
         label:a[0],q:(x.passage?x.passage+' — ':'')+x.q,opts:shuffle(x.options),answer:x.a,
-        note:x.rationale||x.criteria,
+        note:x.rationale||x.criteria,feedback:x.feedback,
       })))
       return shuffle(deck).slice(0,4)
     }
@@ -1170,7 +1230,7 @@ const BayanGames = (() => {
     if (win) hits++
     paint(
       '<p role="status">' +
-        (win ? 'إجابة موفّقة. أضفنا نقطة.' : 'راجع الاختيار ثم جرّب جولة أخرى.') +
+        (win ? 'أضفنا نقطة. ' : 'لم تكتمل الإجابة. ') + esc(card.feedback?.[card.opts[i]]||card.note||card.label||'') +
         '</p>' +
         box(esc(card.q)) +
         D('اعرض الإجابة والتفسير', '<p>' + esc(card.answer) + '</p>' + esc(card.note || card.label || '')) +
@@ -3181,6 +3241,9 @@ const intermediateMarks = {
   'f2-251': ["بيان كيف يكشف التتابع تعدّد الحاجات","بيان أن «أمير» منادى مضاف","تعيين الوزن/تعيين الجذر","فكّ الصاد المشدّدة/إثبات التاء ونون التنوين في الوصل"],
 }
 const supportCriteria = {
+  "m1-143/1": "درجة لعنوان يتصل بموضوع الفقرة وأخرى لتمييز فكرتها الأساسية دون إخلال أو إطالة.",
+  "m1-159/0": "درجة لذكر الشهوات الفاسدة وأخرى لذكر الأطماع، أو ما يؤدي معناهما.",
+  "m2-100/2": "درجة لذكر عنصر أو عنصرين ممّا ادّخروه، ودرجتان لاكتمال السكر والقهوة والتمر.",
   "f1-53/1": "درجة لتعيين الجذر وأخرى لدلالة الزيادة.",
   "f1-68/0": "درجة لذكر فرع صحيح أو فرعين وأخرى لإكمال الفروع الثلاثة دون تكرار.",
   "f1-93/2": "درجة لتعيين «سرورًا» وأخرى لتعيين «غمًّا»، بأيّ ترتيب.",
@@ -6116,7 +6179,7 @@ const directGuidedKeys = {
     "فكّ شدّة الصاد/إثبات التنوين نونًا ساكنة عند الوصل"
   ]
 }
-function bankFor(row, index, level) {
+function practiceBank(row, index, level) {
   const [title, cue, ex, q0, a0, q1, a1, q2, a2] = row.axes[index]
   const [key, wrong1, wrong2, claim, initialQuestion, missing, link] = practiceCases[row.id][index]
   const reviewed=reviewedGuided[row.id+'/'+index]
@@ -6257,7 +6320,7 @@ function bankFor(row, index, level) {
     const change=reviewedItems[rc4Id]
     const guidedMark=level===1 && n===1 && (reviewed?.[2] || directGuidedKeys[row.id+'/'+index]?.[1])
     const criteria=change?.mark?targetRubric(change.mark):guidedMark?targetRubric(guidedMark):splitTargets[oldId]?targetRubric(splitTargets[oldId]):item.criteria
-    const partial = !item.options && /^درجة /.test(criteria)
+    const partial = !item.options
     if(change) {
       for(const field of ['q','a','passage','rationale'])if(change[field])item[field]=change[field]
       if(change.alt)item.rationale=[item.rationale,change.alt].filter(Boolean).join(' ')
@@ -6280,7 +6343,7 @@ function questionBlock(item, n, key = false) {
     N(n + 1) +
     ' · ' +
     levels[item.level] +
-    ' · درجتان</small><h3>' +
+    ' · '+N(item.max)+' درجة</small><h3>' +
     esc(item.q) +
     '</h3>' +
     bankPassage(item) +
@@ -6295,7 +6358,7 @@ function questionBlock(item, n, key = false) {
 // Keep the teaching cue on the explanation and the key, but do not supply recall answers on student papers.
 const neutralRefs = {
   ...reviewedRefs,
-  'm1-12/0':'ص ١٢–١٣ • نشأة الشاعر ورحلاته',
+  'm1-12/0':'ص ١٢–١٤ • نشأة الشاعر ورحلاته ومجلس الأمير',
   'm1-28/0':'ص ٢٨–٢٩ • التحولات السياسية',
   'm1-47/1':'ص ٤٧–٤٨ • الموازنة بين الشعراء',
   'm1-55/0':'ص ٥٥ • مطلع المقامة',
@@ -6383,7 +6446,7 @@ function examBuild() {
 function examBuilder() {
   const s = assessmentState
   return (
-    '<div class="noprint"><p>سؤال عشوائي واحد لكل محور يُختار، لتجنّب كشف الإجابات بين الأسئلة. لكل سؤال درجتان.</p><div class="actions"><label>عدد المحاور <select id="examSize">' +
+    '<div class="noprint"><p>سؤال عشوائي واحد لكل محور يُختار، لتجنّب كشف الإجابات بين الأسئلة. يُجمع الحد الأعلى من معايير الأسئلة.</p><div class="actions"><label>عدد المحاور <select id="examSize">' +
     course.axes
       .map(
         (_, n) =>
@@ -6414,7 +6477,7 @@ function examBuilder() {
         '</div><h2>' +
         (showAnswers ? 'مفتاح التصحيح' : 'اختبار تدريبي') +
         ' · الدرجة الكليّة ' +
-        N(2 * s.sheet.length) +
+        N(s.sheet.reduce((total,q)=>total+q.max,0)) +
         '</h2>' +
         '<p>تدريب بكتاب مفتوح. استعن بالمقرر من بداية الدرس ص '+N(course.p)+' واتبع موضع الشاهد مع كل سؤال.</p>' +
         s.sheet
@@ -6434,116 +6497,13 @@ function resetAssessment() {
   Object.assign(assessmentState, { lesson: course.id, mode: 1, n: 0, sheet: [] })
 }
 function chooseAssessment(m) {
-  assessmentState.mode = m
-  assessmentState.n = 0
-  showAnswers = false
-  if (m === 0) tier = 0
-  if (m === 2) tier = 2
-  renderC()
+  if(m===3)return Learning.open('exam')
+  Learning.go(['pre','practice','post'][m],group,tier)
 }
-function markAssessment(k) {
-  const input=$('#pupil')
-  if(classroom || !input || ![0,1,2].includes(k))return
-  const item=activeQuestion()
-  if(k===1 && !item.partial)return
-  const who=input.value.trim()||'طالب'
-  const oral=!$('.panel textarea')?.value.trim() && !$('#bankFeedback')?.textContent
-  const current=work
-  const phase=['قبلي','تكويني','ختامي'][assessmentState.mode]
-  modal('<h2>مراجعة التقدير</h2><p>'+esc(course.t)+' · '+esc(who)+' · '+N(k)+' من ٢</p>'+
-        box(esc(item.q))+'<p>لن يُحفظ نصّ الإجابة.</p>'+
-        (oral?'<label><input id="oralConfirm" type="checkbox"> تحقّقتُ من الاستجابة الشفهية أو الورقية، أو من عدم الإجابة.</label>':'')+
-        '<div class="actions"><button id="confirmGrade" class="primary" '+(oral?'disabled':'')+'>تأكيد حفظ التقدير</button>'+
-        B('إلغاء','closePop()')+'</div>')
-  const btn=$('#confirmGrade')
-  if(oral)$('#oralConfirm').onchange=e=>{btn.disabled=!e.target.checked}
-  btn.addEventListener('click',()=>{
-    if(classroom || current!==work || !input.isConnected || !btn.isConnected || !$('dialog').open ||
-      item.id!==activeQuestion().id || (oral&&!$('#oralConfirm')?.checked))return
-    btn.disabled=true
-    const prev=work.who
-    work.who=who
-    work.log.push({group,tier,k,who,questionId:item.id,phase,date:new Date().toISOString()})
-    try { writeRecord(mem,profile) }
-    catch {
-      work.log.pop();work.who=prev
-      closePop();modal('لم يُحفظ التقدير. راجعي مساحة التخزين المحلي.');return
-    }
-    teacherUI.picked=null
-    closePop()
-    modal('سُجّل التقدير. '+B('عرض التوصية','closePop();toolC(11)')+B('عرض التقرير','closePop();toolC(10)'))
-  },{once:true})
-}
-function activeQuestion() {
-  return bankFor(course, group, tier)[assessmentState.n]
-}
-function checkBankOption(index) {
-  const item = activeQuestion()
-  const success = item.options[index] === item.a
-  $('#bankFeedback').textContent = success ? 'إجابة صحيحة.' : 'راجع القرينة وحاول مرّة أخرى.'
-}
-function assessmentC() {
-  const s = assessmentState
-  if (course.id !== s.lesson) resetAssessment()
-  const top =
-    '<div class="noprint"><div class="actions">' +
-    ['تشخيص قبلي', 'تقويم تكويني', 'تقويم ختامي', 'إنشاء اختبار']
-      .map((v, m) => B(v, 'chooseAssessment(' + m + ')', m === s.mode ? 'selected' : ''))
-      .join('') +
-    '</div><small>تدريبات بَيان قيد المراجعة. لا تمثّل اختبارًا وزاريًّا.</small></div>'
-  if (s.mode === 3) return top + examBuilder()
-  const item = activeQuestion()
-  const controls =
-    '<div class="noprint"><h3>محاور الدرس</h3>' +
-    groupsC(true) +
-    '<p>' +
-    [
-      'ابدأ دون تلميح، وحدّد ما تحتاج إلى مراجعته.',
-      'جرّب ثم استخدم التلميح وقارن محاولتك بالنموذج.',
-      'اكتب إجابتك باستقلال ثم اعرضها للتقدير.',
-    ][s.mode] +
-    '</p>' +
-    levelsC() +
-    '<div class="actions">' +
-    [0, 1, 2]
-      .map((n) => B('سؤال ' + N(n + 1), 'assessmentState.n=' + n + ';renderC()', s.n === n ? 'selected' : ''))
-      .join('') +
-    '</div></div>'
-  const input = item.options
-    ? item.options.map((v, n) => B(esc(v), 'checkBankOption(' + n + ')', 'opt')).join('') +
-      '<p id="bankFeedback" role="status"></p>'
-    : '<textarea rows="3" aria-label="محاولة الإجابة" placeholder="أجب كتابيًّا أو شفهيًّا"></textarea>'
-  const review =
-    '<div class="noprint">' +
-    (s.mode === 1 ? D('تلميح', esc(item.hint)) : '') +
-    D('نموذج الإجابة للمعلمة', bankAnswer(item)) + '</div>'
-  const marks = classroom
-    ? ''
-    : '<div class="noprint private"><label>رمز الطالب <input id="pupil" maxlength="20" value="' +
-      esc(work.who || 'طالب ١') +
-      '"></label><small>تقدير المعلمة · راجع الدرجة قبل تأكيد الحفظ. تُحفظ الدرجة وبيانات السؤال محليًا دون نص إجابتك. تُمسح المحاولة عند التنقّل.</small><div class="actions">' +
-      ['٠ · يحتاج إلى مراجعة', '١ · إجابة جزئية', '٢ · متقن']
-        .map((label, k) => !item.partial && k===1 ? '' : B(label, 'markAssessment(' + k + ')', k === 2 ? 'primary' : ''))
-        .join('') +
-      '</div></div>'
-  return (
-    top +
-    controls +
-    '<small>' +
-    'تدريب بكتاب مفتوح · ' + esc(item.ref) +
-    '</small><h3>' +
-    esc(item.objective.split(' في «')[0]) +
-    '</h3>' +
-    box(esc(item.q)) +
-    bankPassage(item) +
-    input +
-    review +
-    marks +
-    '<div class="actions">' +
-    B('طباعة أسئلة الدرس', 'toolC(6)') +
-    '</div>'
-  )
-}
+function markAssessment(){Learning.grade()}
+function activeQuestion(){return Learning.active()}
+function checkBankOption(index){Learning.choose(index)}
+function assessmentC(){return Learning.render()}
 
 ;
 // ---- prosody.js ----
@@ -6656,6 +6616,1469 @@ function prosodyDetails(row) {
   return bayanMetre.details(row)
 }
 
+const PATH_VERSION="398cfdcaecf74f68";
+;
+// ---- path-model.js ----
+// Core bank and progression rules. No DOM, network, storage or system clock here.
+const PathModel = (() => {
+ const levels=['دعم','متوسط','متقدّم']
+ const stage={pre:'تشخيص قبلي',model:'مثال محلول',practice:'تدريب موجّه',post:'تطبيق ختامي',exit:'بطاقة خروج',retry:'إعادة قياس',review:'مراجعة مؤجّلة'}
+ const defaults={threshold:80,required:2,days:[1,3,7]}
+ const edition={m1:'الأولى ٢٠٢٦',m2:'الأولى ٢٠٢٢',f1:'الأولى ٢٠٢٦',f2:'الأولى ٢٠٢٦'}
+ const source=row=>(row.book[0]==='m'?'المؤنس':'المفيد')+' · الفصل '+(row.book[1]==='1'?'الأول':'الثاني')+' · '+edition[row.book]+' · بداية الدرس ص '+N(row.p)
+ function rubric(x){
+  const [name,weak,part,full]=Array.isArray(x)?x:[x]
+  return {name,essential:true,points:[0,1,2],descriptions:[
+   weak||'غاب المطلوب أو خالف الشاهد.',
+   part||'تحقّق بعض المطلوب مع نقص في الدقة أو الدليل.',
+   full||'تحقّق «'+name+'» كاملًا وفق سياق المهمة.']}
+ }
+ function finish(x){
+  x.max=x.rubric.reduce((v,c)=>v+c.points.at(-1),0)
+  x.partial=x.rubric.length>1||x.rubric.some(c=>c.points.length>2)
+  x.version=PATH_VERSION
+  return x
+ }
+ function words(s){return s.trim().split(/\s+/u).filter(w=>/[\p{L}\p{N}]/u.test(w)).length}
+ function score(item,marks){
+  if(marks.length!==item.rubric.length||!item.rubric.every((r,i)=>r.points.includes(marks[i])))throw Error('أكمل تقدير كل معيار.')
+  const k=marks.reduce((a,b)=>a+b,0)
+  return {k,max:item.max,essential:item.rubric.every((r,i)=>!r.essential||marks[i]>0)}
+ }
+ function practice(row,index,level){
+  if(row.id!=='m1-16')return practiceBank(row,index,level)
+  return [0,1,2].map(n=>{
+   const [ref,q,a]=items[[2,14,26][index]+3*level+n]
+   return {id:[row.id,index,level,n,'poem'].join('/'),ref:'الأبيات '+ref,q,a,hint:poemHintFor(q),
+    passage:passageForVerseRange(ref),criteria:poemRubricFor(q),index,level}
+  })
+ }
+ function feedback(row,i,item,entry){
+  const f={},key=item.a,choice=item.options,ex=row.axes[i][2]
+  if(!choice)return f
+  const evidence=!!item.passage
+  const norm=t=>t.normalize('NFC').replace(/[\u064b-\u065f\u0670]/gu,'').replace(/[أإآ]/g,'ا')
+  const claim=new Set(norm(evidence?practiceCases[row.id][i][3].slice(1):item.q).split(/[^ء-ي]+/).filter(x=>x.length>3))
+  const matches=line=>norm(line).split(/[^ء-ي]+/).filter(x=>claim.has(x)).length
+  const lines=evidence?ex.split(/(?<=\.)\s+/u):[]
+  const weight=Math.max(0,...lines.map(matches))
+  const sentence=weight>=2?lines.filter(s=>matches(s)>0).join(' '):ex
+  const closeRead=evidence&&(item.rationale.startsWith('تنقصنا')?
+   'ما الذي ثبت في الفقرة، وما الذي لم تذكره عن '+practiceCases[row.id][i][5]+'؟':
+   'وازن بين حدود الدعوى وقول الشرح «'+sentence+'».')
+  const clue=evidence?{
+   'يؤيّدها الشرح':'تشابه الألفاظ قد يوحي بالتأييد. ابحث عن عبارة تثبت الدعوى بكل قيودها.',
+   'يناقضها الشرح':'غياب التفصيل قد يبدو نفيًا. ابحث عن نصّ يثبت العكس قبل أن تحكم بالتناقض.',
+   'لا يكفي الشرح للحكم عليها':'قد يختلف التعبير وتبقى الدلالة واضحة. قارن معنى الجملة بما يقرره الشرح، حتى إن اختلف اللفظ.'
+  }:entry.wrong
+  for(const v of choice){
+   if(v===key){
+    f[v]=evidence?item.rationale:'يستقيم المعنى باختيار «'+key+'». '+ex
+    if(row.id==='f1-14'&&i===1&&!evidence)f[v]='«المصدر» يسمّي الحدث الذي نتعجّب منه. في «ما أشدَّ اخضرارَ الحقلِ!» وقع «اخضرارَ» مفعولًا به منصوبًا للفعل المساعد، وفاعله ضمير مستتر. صُغ الآن تعجبًا من ازدحام الميناء.'
+   }else{
+    f[v]=clue?.[v]
+    if(f[v])f[v]+=' '+(evidence?closeRead:entry.recallHint|| (row.id==='f1-14'&&i===1?'':'أعد قراءة موضع الفراغ. '+entry.hint))+' جرّب اختيارًا آخر.'
+   }
+  }
+  return f
+ }
+ function guided(row,i,level,e,base){
+  return practice(row,i,level).map((p,n)=>{
+   const binary=!!p.options
+   const c=binary?{name:'اختيار البديل الموافق للسياق',essential:true,points:[0,2],descriptions:['اختيار يخالف السياق.','اختيار يوافق السياق.']}:
+    rubric(['استيفاء المطلوب في «'+row.axes[i][0]+'»','لم يُحدَّد المطلوب أو خولف النص.','تحقّق جزء صحيح من المطلوب وبقي جزء أو قيد غير مستوفى.','إجابة مستوفية وفق المفتاح أو بديل مكافئ.'])
+   if(!binary&&row.id==='m2-136'&&level===2&&n===0)Object.assign(c,rubric(['بناء المشهد','لم تظهر عقبة ولا فعل يمهّد للنهاية.','عرض عقبة أو فعل الشخصية دون صلة سببية كافية.','عقبة واضحة وفعل من الشخصية يعالجها ويمهّد للخاتمة.']))
+   // Closed recall with one fact differs from an open answer with two
+   // independently checkable components. Never infer the scale from its prose.
+   const splitSupport=row.id!=='m1-16'&&(Object.hasOwn(supportCriteria,base.axis)||['m2-124/1','m2-132/1'].includes(base.axis))
+   if(!binary&&(row.id==='m1-16'&&i===0&&level===0||level===1&&!n&&['m1-143/0','m1-115/1','m1-63/0','m1-146/1','m1-153/0','m1-76/0','m1-153/1','f1-68/0','f1-77/0','f1-77/2','f1-110/1','f1-115/0','f1-115/1','m2-138/0','m2-140/0','f2-165/1','f2-236/0','f2-236/1','f2-239/1','f2-251/0','f2-251/1'].includes(base.axis)))
+    Object.assign(c,{name:'تحديد الجواب في «'+row.axes[i][0]+'»',points:[0,2],descriptions:['غاب الجواب أو لم يوافق السياق.','تحديد صحيح بحسب نصّ السؤال، وتُقبل عبارة مكافئة.']})
+   if(!binary&&!level&&!n&&row.id!=='m1-16'){
+    if(splitSupport)Object.assign(c,rubric(['استيفاء عناصر «'+row.axes[i][0]+'»','غابت الأجزاء الصحيحة.','ورد جزء صحيح من الإجابة وبقي المطلوب الآخر. '+p.criteria,'استوفى جميع العناصر وفق المفتاح أو ما يكافئه.']))
+    else Object.assign(c,{name:'تعيين المطلوب في «'+row.axes[i][0]+'»',points:[0,2],descriptions:['غاب التحديد الصحيح أو خالف الشاهد.','تحديد صحيح أو عبارة تؤدي معناه.']})
+   }
+   const original=p.criteria
+   return finish({...base,...p,stage:'practice',source:'تدريب بَيان على موضع من الكتاب · '+(p.ref||base.ref),
+    stimulus:p.passage||'',rubric:[c],feedback:feedback(row,i,p,e),independent:false,
+    criteria:binary?p.criteria:c.descriptions.map((x,i)=>N(c.points[i])+' · '+x).join(' / '),keyDetail:binary?'':original,
+    exposure:'practice/'+p.id,alternatives:binary?[p.a]:base.alternatives})
+  })
+ }
+ function bank(row,index,level,phase,entry){
+  const axis=row.axes[index],key=row.id+'/'+index
+  const base={lesson:row.id,index,axis:key,level,stage:phase,skill:entry.skill,ref:source(row),refs:entry.refs,
+   alternatives:['تُقبل صياغة مكافئة، ورأي مخالف متى فسّر صاحبه علاقته بالشواهد.']}
+  if(phase==='practice')return guided(row,index,level,entry,base)
+  if(phase==='model'||phase==='exit'){
+   const example=practice(row,index,level)[0],poem=row.id==='m1-16'
+   const ex=poem?V[axes[index][1]-1][2]:axis[2]
+   const model=phase==='model'
+   return [finish({...base,id:[key,phase,level].join('/'),source:'شرح بَيان · '+base.ref,independent:false,
+    exposure:key+'/'+phase,stimulus:model?(example.passage||axis[1]||''):'في «'+axis[0]+'»',
+    q:model?example.q:entry.exit,
+    exitTip:model?'':level===0?'قبل أن تكتب، استرجع الخطوة التي استعملتها في المثال. '+entry.model:level===2?'بعد إجابتك، اقترح تغييرًا واحدًا يجعلها غير مناسبة، وعلّل حكمك.':'',
+    a:model?example.a:entry.exitKey,
+    hint:entry.hint,rationale:model?entry.model:entry.hint,context:ex,
+    alternatives:model?base.alternatives:['يُقبل جواب يحقّق المطلوب نفسه ويوافق سياق البطاقة.'],
+    rubric:[rubric(model?'تفسير الإجابة':['تطبيق المهارة في بطاقة الخروج','غاب الجواب أو خالف معطيات البطاقة.','بدأ الحل بداية صحيحة وبقي جزء من المطلوب أو خطأ في التطبيق.','استوفى المطلوب بما يوافق المفتاح أو ببديل تؤيده المعطيات.'])]})]
+  }
+  const ns={pre:[0],post:[1],retry:[2],review:[3,4,5]}[phase]
+  if(!ns||!levels[level])throw Error('مرحلة أو مستوى غير معرّف')
+  const make=(n,opts)=>{
+   const [stimulus,answer,over={}]=entry.cases[n]
+   const o={...entry,stimulus,answer,...over,...opts}
+   const alternatives=key==='f1-14/0'?
+    [entry.accept,'يُقبل وجه آخر في هامش ص ١٨. الفعل ماضٍ جامد جاء على صورة الأمر، والاسم مجرور لفظًا بالباء الزائدة، مرفوع محلًّا على الفاعلية. يكفي أحد الوجهين مع ضبط الاسم وبيان موقعه في الصيغتين.']:
+    [entry.accept]
+   if(key==='f1-14/0')o.answer=o.answer.replace('مجرور لفظًا بالباء الزائدة، مرفوع محلًّا على الفاعلية.',
+    'اسم مجرور بالباء، وشبه الجملة في محل نصب مفعول به والفاعل ضمير مستتر، وفق متن ص ١٨.')
+   if(entry.sources)alternatives.push(...entry.sources[n].map(([title])=>'مرجع المراجعة · '+title))
+   const criteria=o.criteria.map(rubric)
+   const neutral={
+    'm1-159/0':['تحديد الفارق بين الموقفين'],
+    'm2-76/1':['مقارنة الدليل بالردّ عليه'],
+    'f1-14/1':['اختيار بناء سليم وضبط أجزائه','تعليل اختيار طريقة الصياغة'],
+    'f1-33/1':['صيغة الحكم وضبط المخصوص','تفسير صورة اسم الإشارة ووظيفته'],
+    'f1-23/0':['ضبط اسمي الخُلُق','تقدير العامل وحكمه'],
+    'f1-23/1':['اختيار الضمير والضبط','تفسير العلامة في كل صياغة'],
+    'f1-53/1':['سلامة الصيغة والجذر','تفسير أثر الزيادة في المعنى'],
+    'f1-70/2':['دقة التحويل وضبط الاسم','تمييز الحكم من صاحبه'],
+    'f1-77/1':['ترتيب الطرفين وضبطهما','تفسير ما يبرزه الترتيب'],
+    'f1-110/1':['المقاطع وحدود التفعيلة','تحديد موضع التغيير وسببه'],
+    'f1-115/1':['تعيين الحدود والنطق','تفسير الفرق وضبط موقعه'],
+    'f2-176/0':['تطبيق افتعل على الجذر','تفسير ما طرأ على الصيغة'],
+    'f2-124/2':['إعراب غير وسوى','تفسير علامة الاسم التالي'],
+    'f2-165/1':['صياغة الجواب','تعليل الوصل بين الجزأين'],
+    'f2-181/0':['تقدير الأصلين','بيان التغيّر وسببه'],
+    'f2-188/0':['صياغة الفعل وضبطه','تفسير حكم التحويل'],
+    'f2-188/1':['ضبط الأمر بالوجهين','تفسير اختلاف البداية'],
+    'f2-200/1':['ضبط الفعل وتعليله','الغرض بدليل المقام'],
+    'f2-246/0':['التقطيع المنطوق','مقارنة العدد بالنظري'],
+    'f2-246/1':['ضبط النهاية وتقطيعها','تفسير الفرق بين التغييرين'],
+    'f2-251/1':['إعراب الاسمين وضبطهما','أثر اللقب في الطلب'],
+    'f2-251/2':['وظيفة الهمزتين','الوزن والزيادة','أثر الحرف في الحجة']
+   }[key]
+   if(neutral)criteria.forEach((c,j)=>c.name=neutral[j]||c.name)
+   const challenge=entry.challenge
+   let extra=''
+   if(level===2&&!opts&&!o.words&&row.id!=='m2-136'){
+    extra=' '+challenge+' استند إلى تفصيل محدّد لتفسير النتيجة.'
+    criteria.push({...rubric(['تعليل النتيجة بدليل من التطبيق','غاب التعليل أو خالف المعطيات.','ذكر نتيجة معقولة وأغفل دليلها أو أثر التغيير.','بيّن النتيجة وربطها بتفصيل دقيق يفسّرها في المثال.']),essential:false})
+   }
+   if(level===2&&!opts&&o.words)extra=' '+challenge+' ناقش سبب اختيارك شفويًا بعد التنقيح، واكتب الملخص وحده في حقل الإجابة.'
+   if(level===2&&!opts&&row.id==='m2-136')extra=' '+challenge
+   if(extra)alternatives.push((o.words?'مناقشة خارج عدد الكلمات · ':row.id==='m2-136'?'التنقيح ضمن سلم القصة · ':'دليل تقدير التعمّق · ')+entry.depth)
+   const steps=level===0&&!opts?entry.scaffold+' راجع «'+criteria[0].name+'» ثم «'+criteria[1].name+'». ':''
+   const variant=opts?'short':n
+   return finish({...base,id:[key,phase,level,variant].join('/'),exposure:exposure(key,variant),
+    ...(entry.sources?{citations:entry.sources[n]}:{}),
+    ...(entry.objections?{paired:true}:{}),
+    source:entry.sources?'مهمّة من إعداد بَيان تعتمد النصّ والشاهد المبينين أدناه':o.source||'نصّ أو موقف موازٍ من إعداد بَيان',stimulus:o.stimulus,q:steps+o.ask+extra,
+    a:o.answer,alternatives,hint:o.hint,words:o.words,independent:!opts,variant,rubric:criteria,
+    rationale:'',
+    criteria:criteria.map(c=>c.name).join(' · ')})
+  }
+  const list=ns.map(n=>make(n))
+  if(phase==='post'&&level===2&&entry.short)list.push(make(1,entry.short))
+  return list
+ }
+ function exposure(key,n){return key+(key==='m2-138/0'?'/cited/':'/')+n}
+ function progress(history,now,config=defaults){
+  // The old written dialogue log stays readable, but cannot prove oral performance.
+  const records=history.filter(x=>x.independent&&(x.axis!=='m2-140/0'||x.by==='المستمع · أداء شفهي')&&
+   (x.axis!=='m2-138/0'||x.exposure?.startsWith('m2-138/0/cited/')))
+  const successful=x=>x.essential&&x.k*100>=config.threshold*x.max
+  let wins=[],step=0,due=0
+  for(const x of records){
+   if(!successful(x)){wins=[];step=0}
+   else{
+    if(!wins.some(y=>y.exposure===x.exposure))wins.push(x)
+    if(x.delayed)step=Math.min(step+1,config.days.length-1)
+   }
+   due=x.at+config.days[step]*86400000
+  }
+  const done=records.filter(x=>x.delayed).length>=config.days.length
+  if(done)due=0
+  const mastered=wins.length>=config.required&&wins.some(x=>x.delayed)
+  const failed=records.length>0&&!wins.length
+  const state=mastered?'متقن':failed?'يحتاج تدريبًا':wins.length?'نجاح مستقل':history.length?'تعلّم بمساعدة':'لم تُقَس'
+  const next=mastered?'جرّب مهمة أعمق وادفع اعتراضًا بدليل.':failed?'راجع المثال القصير ثم أعد القياس بمثير جديد.':
+    wins.length?'يلزم نجاح مستقل ثانٍ ومراجعة مؤجّلة مع استيفاء المعايير الأساسية.':'ابدأ بتشخيص قصير دون مساعدة.'
+  return {state,next:done?'اكتملت المراجعات الثلاث. استخدم نصًا جديدًا مع المعلّم للقياس اللاحق.':next,done,wins:wins.length,step,due,ready:!!due&&now>=due,mastered,failed}
+ }
+ return {bank,exposure,progress,score,defaults,stage,levels,words,source}
+})()
+function bankFor(row,index,level,phase='practice'){
+ const entry=PathData[row.id+'/'+index]
+ // Other lessons may be queried by the old planning and materials tools.
+ if(!entry&&phase==='practice'&&row.id!=='m1-16')return practiceBank(row,index,level)
+ return PathModel.bank(row,index,level,phase,entry)
+}
+
+;
+// ---- path.js ----
+// Local records have a separate namespace. Answers never enter localStorage.
+const PathData=Object.create(null)
+const Learning=window.Learning=(()=>{
+ const M=PathModel, stages=Object.keys(M.stage), cfg={...M.defaults}
+ const row=()=>isPoem?catalog.find(x=>x.id==='m1-16'):course
+ const lesson=()=>row().id, route=k=>isPoem?openTool(k):toolC(k)
+ const now=()=>Date.now(), localKey='skills.1', tmpKey='bayan-session:'+new URL('.',location.href).pathname
+ const reserved=q=>data.active?.[q.exposure]>now()||Object.values(session.practice||{}).some(f=>!f.show&&now()<f.end&&f.tasks.some(t=>t.exposure===q.exposure))
+ const locked='المثير جزء من تدريب مؤقّت جارٍ على هذا الجهاز. أكمل تسليم التدريب أو انتظر انتهاء وقته.'
+ let lost=false,unreadable=false,unsaved=false
+ function read(){
+  try{
+   const x=JSON.parse(bayanShelfStore.getItem(localKey)||'{"profiles":{},"revealed":{}}')
+   if(!x?.profiles||!x.revealed||Object.values(x.profiles).some(p=>!Array.isArray(p.log)||!p.seen))throw Error()
+   // Earlier banks reused the same text across all four skills.
+   if(!x.split251){
+    const old=Object.keys(x.revealed).concat(...Object.values(x.profiles).map(p=>Object.keys(p.seen)))
+    for(const id of old)if(/^f2-251\/[012]\/[0-5]$/.test(id))x.revealed['f2-251/3/'+id.at(-1)]=true
+    x.split251=true
+   }
+   return x
+  }catch{unreadable=lost=true;return {profiles:{},revealed:{}}}
+ }
+ let data=read(), session={code:'١',drafts:{}}
+ try{const x=JSON.parse(sessionStorage.getItem(tmpKey));if(x?.code&&x.drafts)session=x}catch{unsaved=true}
+ function keep(){try{sessionStorage.setItem(tmpKey,JSON.stringify(session));unsaved=false}catch{unsaved=true}}
+ function save(){
+  if(!unreadable)try{bayanShelfStore.setItem(localKey,JSON.stringify(data));lost=false;return true}catch{lost=true}
+  return false
+ }
+ function warning(){
+  return (lost?'<p role="alert">تعذّر حفظ سجلّ المهارة. تبقى التغييرات مؤقتة، نزّل السجل قبل المغادرة.</p>':'')+
+   (unsaved?'<p role="alert">تعذّر حفظ المسودة في الجلسة. انسخ إجابتك قبل إغلاق الصفحة.</p>':'')
+ }
+ const current=()=>data.profiles['p'+session.code]??={log:[],seen:{}}
+ const history=key=>current().log.filter(x=>x.axis===key)
+ const progress=key=>M.progress(history(key),now(),cfg)
+ const code=()=>esc(session.code)
+ const uid=()=>Math.random().toString(36).slice(2)+'-'+now()
+ const key=()=>lesson()+'/'+s.index
+ const state=()=>({index:0,level:1,n:0,phase:'pre',legacy:false,view:'task',feedback:'',sheet:null})
+ let s=state(), teacher=true, exam=null
+ const loads=new Map()
+ function load(id){
+  if(PathData[id+'/0'])return Promise.resolve()
+  if(!loads.has(id))loads.set(id,new Promise((ok,fail)=>{
+   const script=document.createElement('script')
+   script.src='banks/'+id+'.js'
+   script.onload=()=>{if(PathData[id+'/0'])ok();else fail(Error('version'))}
+   script.onerror=()=>fail(Error('load'))
+   document.head.appendChild(script)
+  }).catch(e=>{loads.delete(id);throw e}))
+  return loads.get(id)
+ }
+ const btn=(label,fn,kind='')=>B(label,'Learning.'+fn,kind)
+ const action=x=>'<div class="actions noprint">'+x+'</div>'
+ const role=()=>teacher?'مساحة المعلّم':'معاينة الطالب'
+ const today=()=>[...new Set(current().log.map(x=>x.axis))].filter(k=>progress(k).ready)
+ const tools=k=>isPoem?'openTool('+k+')':'toolC('+k+')'
+ function home(old){
+  s=state()
+  if(classroom)return old
+  const list=today()
+  let next=row().axes.findIndex((a,i)=>!progress(lesson()+'/'+i).mastered)
+  if(next<0)next=0
+  const selected=list.find(k=>k.startsWith(lesson()+'/'))
+  if(selected)next=Number(selected.split('/')[1])
+  const target=lesson()+'/'+next, p=progress(target)
+  const start=selected?'review':p.failed?'model':p.wins?'exit':history(target).length?'post':'pre'
+  const heading='<div class="heading"><h2 class="section">'+role()+'</h2>'+btn(teacher?'معاينة الطالب':'العودة للمعلّم','toggle()','plain')+'</div>'
+  const common=btn('تقدّمي ومراجعة اليوم · '+N(list.length),"open('log')")+btn('ملف الطالب · '+code(),'profile()','plain')+btn('تدريب الدبلوم',"open('exam')")
+  return '<div class="pathHome">'+heading+warning()+(teacher?
+   '<div class="lessonDesk private"><div class="deskLead"><span class="eyebrow">تعلّم بمشاركة الصف</span><h3>هل أصاب المصنّف؟</h3><p>اقترحوا عبارة، وافحصوا اختيار الذكاء الاصطناعي بدليل من الدرس.</p><div class="actions"><button class="primary" onclick="TeacherDesk.start()">فتح النشاط</button><button onclick="TeacherDesk.start(3)">سجلّ الحصّة</button></div></div><div class="deskLinks">'+
+    B(ic(ico[7])+' تحضير الحصّة',tools(7))+B(ic(ico[2])+' استمع للدرس',isPoem?'i=1;openTool(2)':'toolC(2)')+
+    B(ic(ico[6])+' ورقة العمل',tools(6))+btn(ic(ico[5])+' بناء اختبار ومحاكاة','open("exam")')+'</div></div>'+
+    '<div class="deskRecord">'+btn('سجل المهارات','open("log")')+btn('تصحيح محاولة','resumeGrade()')+btn('ملف الطالب · '+code(),'profile()')+'</div>'+old:
+   '<section class="pathCard"><small>المحور '+N(next+1)+' · '+p.state+'</small><h3>'+esc(row().axes[next][0])+'</h3>'+
+   action(btn('ابدأ · '+M.stage[start],"go('"+start+"',"+next+")",'primary')+btn('تدريب موجّه',"go('practice',"+next+")")+btn('تطبيق مستقل',"go('post',"+next+")")+B('استمع للدرس',isPoem?'i=1;openTool(2)':'toolC(2)'))+
+   '<small>'+p.next+'</small></section>'+action(common)+
+   D('الشرح والقراءة والأنشطة',action([0,1,2,3,4].map(j=>B(ic(ico[j])+names[j],tools(j))).join('')+(isPoem?btn('أسئلة القصيدة','old()'):''))))+'</div>'
+ }
+ function dashboard(){if(isPoem)window.home();else lessonC()}
+ function toggle(){if(!classroom){teacher=!teacher;dashboard()}}
+ function profilePicker(){
+  if(classroom)return
+  modal('<h2>ملف الطالب</h2><p>استخدم رمزًا مستعارًا على هذا الجهاز. يستطيع مستخدم الجهاز نفسه فتح الملفات. لا تدخل اسمك.</p>'+
+   '<label>رمز الملف<input id="pathWho" maxlength="16" autocomplete="off" value="'+code()+'"></label>'+
+   action(btn('فتح الملف','switchTo()','primary')+btn('مسح مسودّات هذا الملف','clearDrafts()')))
+ }
+ function switchTo(){
+  const v=$('#pathWho').value.trim()
+  if(!v||classroom)return
+  session.code=v;keep();closePop();dashboard()
+ }
+ function clearDrafts(){
+  if(!classroom&&confirm('مسح مسودات هذا الملف من الجلسة؟')){
+   for(const k in session.drafts)if(k.startsWith(JSON.stringify(session.code)+'|'))delete session.drafts[k]
+   keep();closePop();dashboard()
+  }
+ }
+ const item=()=>bankFor(row(),s.index,s.level,s.phase)[s.n]
+ const draftKey=q=>JSON.stringify(session.code)+'|'+q.version+'|'+q.id
+ function draft(q){
+  const k=JSON.stringify(session.code)+'|'+q.version+'|'+q.exposure
+  session.tokens??={}
+  return session.drafts[draftKey(q)]??={text:'',token:session.tokens[k]??=uid(),submitted:false}
+ }
+ function expose(q){
+  const d=draft(q),p=current()
+  if(q.independent&&q.level===0&&!data.revealed[q.exposure]){data.support??={};data.support[q.exposure]=true;save()}
+  if(!p.seen[q.exposure]){p.seen[q.exposure]=d.token;save()}
+  keep()
+ }
+ // Help in a different view or profile can affect an unfinished attempt.
+ // Do not touch a submitted attempt or a stimulus that has never been shown.
+ const exposures=k=>Array.from({length:6},(_,n)=>M.exposure(k,n))
+ const busy=k=>exposures(k).some(exposure=>reserved({exposure}))
+ const unfinished=k=>exposures(k).filter(x=>!data.revealed[x]&&Object.values(data.profiles).some(p=>p.seen[x]&&p.seen[x]!=='closed'))
+ function learnWithHelp(k){
+  const used=unfinished(k)
+  if(!used.length)return
+  for(const x of used)data.revealed[x]=true
+  save()
+ }
+ function unlockPlan(i){
+  const k=lesson()+'/'+i
+  if(!teacher||classroom||busy(k)||!row().axes[i])return
+  learnWithHelp(k)
+  const root=$('.axisPlans')
+  if(!root)return
+  root.outerHTML=plan()
+  const card=$('[data-plan="'+i+'"]')
+  if(card){card.open=true;card.querySelector('summary').focus()}
+ }
+ function independent(q,d){
+  const p=current()
+  return !lost&&q.independent&&(q.level===0||!data.support?.[q.exposure])&&
+    (!q.paired||!data.spoken?.[q.exposure]||data.spoken[q.exposure]===d.turnId)&&!d.help&&!d.edited&&!data.revealed[q.exposure]&&
+    p.seen[q.exposure]===d.token&&!p.log.some(x=>x.exposure===q.exposure)&&
+    (q.stage!=='review'||(progress(q.axis).ready&&d.due))
+ }
+ function open(view){
+  s.view=view;s.legacy=false
+  route(5)
+ }
+ function old(){s.legacy=true;route(5)}
+ function go(phase,index=s.index,level=s.level,n){
+  const k=lesson()+'/'+index
+  let spent=false
+  if(phase==='review'&&n==null){
+   const ids=[3,4,5].map(v=>M.exposure(k,v))
+   const can=x=>!data.revealed[x]&&!reserved({exposure:x})
+   const opened=ids.findIndex(x=>can(x)&&current().seen[x]&&current().seen[x]!=='closed')
+   n=opened>=0?opened:ids.findIndex(x=>can(x)&&!current().seen[x])
+   if(n<0){spent=true;n=0}
+  }
+  s={...state(),phase,index,level,n:n??0,spent}
+  if(!isPoem){group=index;tier=level}
+  if((isPoem?page:tabNo)===5)refresh()
+  else open('task')
+ }
+ function fresh(){
+  const p=progress(key())
+  for(const ph of p.ready?['review','post','retry','pre']:['post','retry','pre','review']){
+   if(ph==='review'&&!p.ready)continue
+   const list=bankFor(row(),s.index,s.level,ph)
+   const n=list.findIndex(q=>q.independent&&!current().seen[q.exposure]&&!data.revealed[q.exposure]&&!reserved(q))
+   if(n>=0)return go(ph,s.index,s.level,n)
+  }
+  modal('<h2>اكتملت المثيرات المتاحة الآن</h2><p>حافظ على التدريب، وانتظر المراجعة المؤجّلة أو اطلب من معلمك نصًا جديدًا. التكرار لا يثبت الإتقان.</p>')
+ }
+ function newMeasure(index){
+  s.index=index;s.level=1
+  const retry=bankFor(row(),index,1,'retry')[0]
+  if(!current().seen[retry.exposure]&&!data.revealed[retry.exposure]&&!reserved(retry))return go('retry',index,1)
+  return fresh()
+ }
+ function refresh(){
+  if(!$('.panel'))return
+  if(isPoem)draw();else renderC()
+  const h=$('#pathTitle')
+  if(h){h.focus({preventScroll:true});if(h.getBoundingClientRect().top<0)h.scrollIntoView({block:'start'})}
+ }
+ function render(){
+  if(classroom)return '<h3>تدريب صفي</h3>'+row().axes.map((a,i)=>box(esc(isPoem?axes[i][3]:a[5]))).join('')
+  if(s.legacy&&isPoem)return action(btn('مسار التعلّم','go("pre")'))+legacyExam()
+  if(s.legacy&&teacher&&!isPoem)return action(btn('العودة إلى المحاكاة','open("exam")'))+examBuilder()
+  if(!PathData[lesson()+'/0']){
+   const id=lesson()
+   load(id).then(()=>{if($('#pathLoad')&&row()?.id===id)refresh()}).catch(()=>{if($('#pathLoad'))$('#pathLoad').innerHTML='تعذّر تحميل أنشطة الدرس. '+btn('إعادة المحاولة','refresh()')})
+   return '<p id="pathLoad" role="status">جارٍ تجهيز المسار…</p>'
+  }
+  const content=s.view==='log'?ledger():s.view==='exam'?simulator():task()
+  return '<div class="learning" data-view="'+s.view+'" dir="rtl"><div class="noprint pathMeta"><b>'+role()+' · '+code()+'</b>'+
+   btn('تبديل الملف','profile()','plain')+btn(s.view==='task'?'تقدّمي':'التدريب',s.view==='task'?'open("log")':'go("practice")','plain')+'</div>'+
+   warning()+content+'</div>'
+ }
+ function selectors(q){
+  const ix=(label,v,sel)=>btn(esc(label),v,sel?'selected':'').replace('<button ','<button aria-pressed="'+!!sel+'" ')
+  return '<div class="noprint"><div class="pathChoices"><label>المحور<select id="pathAxis" onchange="Learning.go(\''+s.phase+'\',+this.value)">'+
+   row().axes.map((a,i)=>'<option value="'+i+'" '+(i===s.index?'selected':'')+'>'+N(i+1)+(q.independent?'':' · '+esc(a[0]))+'</option>').join('')+'</select></label>'+
+   '<div role="group" aria-label="المستوى">'+action(M.levels.map((v,i)=>ix(v,"go('"+s.phase+"',"+s.index+','+i+')',s.level===i)).join(''))+'</div></div>'+
+   '<div class="pathStages" role="group" aria-label="مراحل التعلّم">'+stages.map(p=>ix(M.stage[p],"go('"+p+"')",s.phase===p)).join('')+'</div>'+
+   (q.stage==='practice'?action([0,1,2].map(n=>ix('تمرين '+N(n+1),"go('practice',"+s.index+','+s.level+','+n+')',s.n===n)).join('')):'')+
+   (s.phase==='post'&&s.level===2&&PathData[key()].short?action(ix('القصة الممتدة · ١٠',"go('post',0,2,0)",!s.n)+ix('مشهد قصير · ٢',"go('post',0,2,1)",s.n===1)):'')+'</div>'
+ }
+ const text=t=>'<p class="pathText">'+esc(t)+'</p>'
+ function goal(q){
+  const note=q.lesson==='f1-77'?' · يحمل الدرس وسم «للمطالعة» في ص ٧٧، ويرد في الفهرس ضمن دروس البلاغة. راجع التعميم الساري لمعرفة المطلوب.':
+    /إثراء|ملحق|للمطالعة/.test(row().cat+row().t)?' · نشاط إثرائي، لا يفترض دخوله في الامتحان':''
+  const objective=q.independent&&!draft(q).submitted?'أطبّق المهارة في موقف جديد. أتحقّق من '+q.rubric.filter(x=>x.essential).map(x=>x.name).join('، ')+'.':q.skill
+  return '<p class="pathGoal"><strong>الهدف</strong> '+esc(objective)+note+'</p>'
+ }
+ const maxima=q=>q.max===2?'درجتان':N(q.max)+(q.max<=10?' درجات':' درجة')
+ function prompt(q){
+  const words=q.words?'<p>الطول وحده لا يحدّد الدرجة.</p>':''
+  return '<small>'+esc(q.source)+(q.stage==='practice'?' · أحضر الكتاب عند الإحالة إلى النص.':'')+'</small>'+
+   (q.stimulus?'<div class="pathPassage">'+text(q.stimulus)+'</div>':'')+'<h3>'+esc(q.q)+'</h3>'+words+
+   '<p class="success"><b>معيار النجاح · '+maxima(q)+'</b><br>'+q.rubric.map(c=>esc(c.name)+' ('+N(c.points.at(-1))+')').join(' · ')+'</p>'
+ }
+ function breakdown(q){
+  return q.rubric.map(c=>'<section class="markLine"><b>'+esc(c.name)+'</b>'+c.points.map((v,i)=>'<p>'+N(v)+' — '+esc(c.descriptions[i])+'</p>').join('')+'</section>').join('')
+ }
+ function listening(e){
+  const h=e.live
+  if(!h)return ''
+  const name=s.index?'dialogue':'mountain'
+  return '<section class="pathCard"><h3>قارن أداءين مسموعين</h3><p>نموذج تدريبي بصوت آلي. العبارة من إعداد بَيان.</p>'+
+   text(h.line)+text(h.q)+['a','b'].map((v,i)=>'<p>الأداء '+(i?'ب':'أ')+'</p><audio controls preload="none" style="max-width:100%" aria-label="الأداء '+(i?'ب':'أ')+'" src="media/'+name+'-'+v+'.wav"></audio>').join('')+
+   D('قراءة حيّة مع شريك · تعليمات القارئ',text(h.reader))+D('بعد الاستماع · وصف الفروق وأثرها',text(h.feedback))+'</section>'
+ }
+ function extension(e){
+  if(!e.extension)return ''
+  return D('مواقف إضافية للتمرّن على بناء الحجة',e.extension.map(([q,ask,a])=>text(q)+text(ask)+D('نموذج بعد الكتابة',text(a))).join(''))
+ }
+ function diagnosis(e){
+  if(!e.diagnostic||s.phase!=='practice')return ''
+  const z=e.diagnostic
+  return '<section class="pathCard" id="earlyCheck"><h3>أميّز سبب الخطأ</h3>'+text(z.q)+action(z.options.map((v,i)=>btn(esc(v),'diagnose('+i+')')).join(''))+
+   '<p role="status" id="diagFeedback"></p><div id="diagFollow"></div></section>'
+ }
+ function diagnose(i){
+  const z=PathData[key()]?.diagnostic,area=$('#diagFollow')
+  if(!area||!z?.options[i]||classroom)return
+  if($('#diagTry'))s.why=$('#diagTry').value
+  $('#diagFeedback').textContent=z.feedback[i]+(i===z.correct?'':' أعد المحاولة.')
+  area.innerHTML=i!==z.correct?'':'<label>'+esc(z.follow)+'<textarea id="diagTry" rows="2">'+esc(s.why||'')+'</textarea></label>'+action(btn('قارن تعليلك','diagKey()'))+'<p id="diagKey" role="status"></p>'
+ }
+ function diagKey(){
+  if(classroom||!$('#diagTry'))return
+  $('#diagKey').textContent=$('#diagTry').value.trim()?PathData[key()].diagnostic.key:'اكتب تعليلك أولًا.'
+ }
+ function oral(q,d){
+  if(!q.paired)return ''
+  const line=PathData[q.axis].objections[q.variant][0]
+  return '<section id="oral" class="pathCard"><h3>حوار مع مستمع</h3><p>يقرأ شريكك الموقف بصوته. استوضح رأيه، ثم أعد حجّته وناقشها بمثال. سلّم الجهاز لشريكك كي يقرأ لك سؤال المتابعة دون أن تراه.</p>'+
+   (d.turn===1?'<div class="noprint"><b>للمحاور وحده</b>'+text(line)+text('اقرأه بصوتك ثم أخفِه قبل إعادة الجهاز.')+action(btn('أخفي السؤال بعد إلقائه','turn(2)'))+'</div>':
+    d.turn===2?'<p>أجب شفهيًا قبل تدوين الخلاصة. يقدّر المستمع ما سمعه حتى عند مخالفة التدوين له.</p><label class="noprint"><input id="observed" type="checkbox" '+(d.witness?'checked':'')+' onchange="Learning.witness(this.checked)"> بصفتي المستمع أشهد أنني طرحت سؤال المتابعة وسمعت الردّ الفوري قبل عرض الحلّ.</label>':
+    action(btn('أنا المحاور · افتح سؤال المتابعة','turn(1)'))) +
+   '<p>دون مستمع، اكتب الحوار كاملًا للتدريب. لا تثبت الكتابة وحدها إتقان الحوار الشفهي. لا يُسجَّل أي صوت.</p></section>'
+ }
+ function turn(n){
+  const q=item(),d=draft(q)
+  if(!q.paired||classroom||d.submitted||reserved(q)||(d.turn||0)+1!==n)return
+  if(n===1){
+   d.turnId=uid();data.spoken??={}
+   if(data.spoken[q.exposure])data.spoken[q.exposure]='repeated'
+   else data.spoken[q.exposure]=d.turnId
+   save()
+  }
+  d.turn=n;keep();refresh()
+  $('#oral button,#observed')?.focus()
+ }
+ function witness(v){
+  const q=item(),d=draft(q)
+  if(!q.paired||classroom||d.submitted||reserved(q)||d.turn!==2)return
+  d.witness=!!v;keep()
+ }
+ function joint(){
+  if(!teacher||classroom||lesson()!=='f2-251')return
+  if(!$('#simTime').checkValidity()||!$('#simTime').value)return $('#simError').textContent='راجع المدة.'
+  const r=row(),level=$('#simLevel').selectedIndex,n=$('#jointVersion').selectedIndex
+  if(r.axes.some((_,i)=>busy(r.id+'/'+i)))return $('#simError').textContent=locked
+  const phase=['pre','post','retry','review','review','review'][n]
+  const tasks=r.axes.map(([title],i)=>{
+   const e=PathData[r.id+'/'+i],q=M.bank(r,i,level,phase,{...e,cases:e.joint})[Math.max(0,n-3)]
+   return {...q,branch:title,id:q.id+'/joint',independent:false,exposure:r.id+'/3/'+n}
+  })
+  for(const q of tasks)learnWithHelp(q.axis)
+  config.minutes=+$('#simTime').value
+  setExam(tasks)
+ }
+ function jointSelect(){
+  if(!teacher||lesson()!=='f2-251')return ''
+  return '<label>نصّ الورقة التكاملية<select id="jointVersion">'+['الأول','الثاني','الثالث','الرابع','الخامس','السادس'].map(x=>'<option>'+x+'</option>').join('')+'</select></label><p>يحوي كل نموذج أربع مهارات على نصّ واحد. عرضه يحوّل النص المعروض وأيّ محاولة مفتوحة في هذا الدرس إلى تدريب.</p>'+action(btn('ورقة متكاملة بأربع مهارات','joint()'))
+ }
+ function workshop(e){
+  const w=e.workshop
+  if(!w)return ''
+  const links=(w.links||[]).map(([title,url])=>'<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+esc(title)+'</a>').join(' ')
+  return '<section class="pathWorkshop"><h3>'+esc(w.name)+'</h3>'+text(w.task)+
+   (links?'<p class="bookPages">مصادر خارجية تحتاج اتصالًا '+links+'</p>':'')+
+   '<small>'+(w.oral?'لا يسجّل التطبيق صوتك. تُقيّم خطة الأداء المكتوبة وحدها في مسار القياس.':'نشاط موجّه خارج درجة القياس المستقل.')+'</small>'+
+   D('بعد المحاولة · كيف أتحقّق؟',text(w.check))+'</section>'
+ }
+ function bookLinks(e){
+  return '<p class="bookPages"><span>شواهد الكتاب على موقع الوزارة</span> '+e.refs.map(([p,url])=>'<a href="'+esc(url)+'" rel="noopener noreferrer" target="_blank">ص '+N(p)+'</a>').join(' ')+'</p>'
+ }
+ function solution(q){
+  return '<div class="pathSolution"><h3>نموذج مفسّر</h3>'+text(q.a)+text(q.rationale||'')+
+   (q.stage==='practice'&&!isPoem?text(row().axes[q.index][2]):'')+text(q.alternatives.filter(v=>!q.citations||!v.startsWith('مرجع المراجعة · ')).join(' '))+
+   (q.citations?'<p class="bookPages">'+q.citations.map(([t,u])=>'<a target="_blank" rel="noopener noreferrer" href="'+esc(u)+'">'+esc('مرجع المراجعة · '+t)+'</a>').join(' ')+'</p>':'')+
+   (q.keyDetail?D('تفصيل مفتاح التدريب الأصلي',esc(q.keyDetail)):'')+
+   D('كيف تُوزَّع الدرجة؟',breakdown(q))+bookLinks(q)+'</div>'
+ }
+ function task(){
+  const q=item(),pr=progress(key()),e=PathData[key()]
+  if(s.spent)return selectors(q)+box(pr.done?pr.next:busy(q.axis)?locked:'استُنفدت نصوص المراجعة المستقلة. استخدم نصًّا جديدًا مع المعلّم.')+action(btn('السجل والمراجعة','open("log")'))
+  if(reserved(q)||busy(q.axis)&&(!q.independent||draft(q).submitted))return selectors(q)+box(locked)+action(btn('تدريب الدبلوم','open("exam")'))
+  if(!q.independent||draft(q).submitted)learnWithHelp(q.axis)
+  const head=selectors(q)+'<h2 tabindex="-1" id="pathTitle">'+M.stage[s.phase]+' · '+M.levels[s.level]+'</h2>'+goal(q)
+  if(s.phase==='model')return head+'<small>شرح بَيان · '+esc(q.ref)+' · ارجع إلى النصّ في الكتاب عند الحاجة.</small>'+text(q.stimulus)+
+   '<ol class="pathSteps"><li>أحدّد المطلوب. '+esc(e.skill)+'</li><li>أفكّر بصوت مسموع. '+esc(q.rationale)+'</li><li>'+esc(q.q)+text(q.a)+'</li></ol>'+
+   D('العودة إلى الشرح والشواهد',text(q.context)+bookLinks(e))+listening(e)+workshop(e)+extension(e)+
+   action(btn('جرّب بنفسك',"go('practice',"+s.index+","+s.level+",1)",'primary'))
+  const d=draft(q)
+  if(s.phase==='review'&&!d.submitted&&!d.edited){
+   if(pr.done)return head+box(pr.next)+action(btn('السجل والمراجعة','open("log")'))
+   if(!pr.ready)return head+box(pr.due?'موعد المراجعة '+date(pr.due)+'، وسنحتفظ بالمثير الجديد حتى ذلك الوقت.':'ابدأ بتطبيق مستقل لتحديد موعد المراجعة.')+action(btn('تطبيق مستقل','fresh()','primary'))
+  }
+  if(!d.started){d.due=pr.ready;d.started=now()}
+  expose(q)
+  const isFree=!q.options
+  const banner=!d.submitted&&q.independent&&!independent(q,d)?
+   box('هذا المثير معروض سابقًا أو تعذّر توثيق استقلاله. يُسجّل تدريبًا فقط.')+action(btn('اختر مثيرًا جديدًا','fresh()')):''
+  const next={pre:'model',practice:'post',post:'exit',retry:'exit',exit:'review',review:'exit'}[s.phase]
+  const buttons=action(btn(M.stage[next],"go('"+next+"')",'primary')+
+   (s.phase==='practice'&&s.n<2?btn('التمرين التالي',"go('practice',"+s.index+','+s.level+','+(s.n+1)+')'):'')+
+   (d.submitted?btn('مثير جديد','fresh()'):'')+btn('السجل والمراجعة','open("log")'))
+  if(d.submitted&&s.repair!==undefined&&d.saved&&q.independent)return head+repairPanel(q,d,e)
+  if(d.submitted){
+   return head+prompt(q)+'<section class="pathResponse"><h3>محاولتك</h3>'+text(d.text)+
+    (d.first!==undefined?D('مقارنة بالمسودة الأولى',text(d.first)):'')+'</section>'+
+    (isFree?'':text(q.feedback[d.text]))+solution(q)+
+    (isFree&&!d.saved?markForm(q):result(q,d))+
+    (isFree?action(btn('نقّح وأعد الكتابة','edit()')):'')+buttons
+  }
+  return head+banner+diagnosis(e)+prompt(q)+oral(q,d)+(isFree?'<label>إجابتك<textarea id="pathAnswer" rows="5" autocomplete="off" oninput="Learning.type(this.value)">'+esc(d.text)+'</textarea></label>'+
+    (q.words?'<span id="wordCount" role="status">'+N(M.words(d.text))+' كلمة</span>':'')+
+    '<p id="pathMessage" role="status"></p><small class="noprint">مسودة في هذه الجلسة فقط. يُحفظ التقدير دون نص الإجابة.</small>'+
+    action(btn('تسليم الإجابة','submit()','primary')+btn('مراجعة المسودة','compare()'))+
+    (d.first!==undefined?D('المسودة الأولى',text(d.first)):'')+(d.previousMark?coaching(q,d.previousMark):''):
+    '<div class="actions">'+q.options.map((v,i)=>btn(esc(v),'choose('+i+')','opt')).join('')+'</div><p id="bankFeedback" role="status">'+esc(s.feedback)+'</p>')+
+   (q.stage==='practice'?D('تلميح للتدريب',q.options&&!q.passage&&e.recallHint?esc(e.recallHint):q.passage&&q.options?esc(q.hint):esc(q.hint)+' '+esc(e.hint))+
+      (d.tried?action(btn('اعرض الحل بعد المحاولة','submit()')):''):'')+
+    (q.stage==='exit'?(q.exitTip?D(q.level===0?'أستعين بخطوات المثال':'تحدٍّ اختياري خارج الدرجة',text(q.exitTip)):'')+buttons:'')+action(btn('طباعة المهمة','printTask()'))
+ }
+ function type(v){
+  const d=draft(item());d.text=v;keep()
+  if($('#wordCount'))$('#wordCount').textContent=N(M.words(v))+' كلمة'
+  if(unsaved)$('#pathMessage').textContent='تعذّر حفظ المسودة مؤقتًا. انسخها قبل المغادرة.'
+ }
+ function compare(){
+  const d=draft(item())
+  if(!d.text.trim())return $('#pathMessage').textContent='اكتب محاولة أولًا.'
+  d.first??=d.text;keep()
+  modal('<h2>المراجعة قبل التسليم</h2><h3>الأولى</h3>'+text(d.first)+'<h3>الحالية</h3>'+text(d.text)+'<p>أغلق هذه النافذة لتنقيح النص.</p>')
+ }
+ function choose(i){
+  const q=item(),d=draft(q)
+  if(classroom||d.submitted||!q.options?.[i])return
+  d.text=q.options[i];d.tried=true
+  if(d.text===q.a)return submit()
+  s.feedback=q.feedback[d.text];keep()
+  if(!d.missed){d.missed=d.text;record(q,d,[0],'اختيار',true);keep()}
+  refresh()
+ }
+ function submit(){
+  const q=item(),d=draft(q)
+  if(classroom||d.submitted)return
+  if(q.independent&&reserved(q))return refresh()
+  if(!d.text.trim())return $('#pathMessage').textContent='اكتب إجابة قبل التسليم.'
+  if(q.paired&&d.turn===1)return $('#pathMessage').textContent='أخفِ سؤال المتابعة أولًا.'
+  d.independent=independent(q,d)&&(!q.paired||d.turn===2&&!!d.witness);d.submitted=true
+  if(q.independent)data.revealed[q.exposure]??=d.token
+  if(!q.options)session.pending=[session.code,lesson(),s.phase,s.index,s.level,s.n]
+  current().seen[q.exposure]='closed';save()
+  if(q.options&&(!d.saved||d.text===q.a))record(q,d,[d.text===q.a?q.max:0],'اختيار',true)
+  keep();refresh()
+ }
+ function resumeGrade(){
+  const p=session.pending
+  if(p&&p[0]===session.code&&p[1]===lesson())return go(...p.slice(2))
+  modal('<h2>تصحيح محاولة</h2><p>على الطالب تسليم إجابته أولًا. اختر ملفه في هذا الدرس وعلى علامة التبويب نفسها، ثم افتح التصحيح قبل التقييم الذاتي.</p>')
+ }
+ function repair(j){
+  const q=item(),d=draft(q)
+  if(classroom||!q.independent||!d.saved||!d.submitted||reserved(q))return
+  const misses=q.rubric.flatMap((c,n)=>d.saved.marks[n]<c.points.at(-1)?[n]:[])
+  if(!misses.length)return
+  s.repair=misses.includes(j)?j:misses[0]
+  d.revised??=d.text
+  keep();refresh()
+  $('#repairText')?.focus()
+ }
+ function revise(value){
+  if(classroom||s.repair===undefined)return
+  const d=draft(item())
+  d.revised=value;keep()
+  if(unsaved)$('#repairNote').textContent='تعذّر حفظ التنقيح مؤقتًا. انسخ نصك قبل المغادرة.'
+ }
+ function applyRepair(){
+  if(classroom||s.repair===undefined)return
+  const q=item(),d=draft(q)
+  if(!d.revised?.trim()||d.revised.trim()===d.text.trim()){
+   $('#repairNote').textContent='أدخل تعديلًا في إجابتك أو ارجع إلى التقدير.'
+   return
+  }
+  d.first??=d.text;d.text=d.revised
+  edit()
+ }
+ function returnToGrade(){delete s.repair;refresh()}
+ function contrastPanel(e){
+  if(!e.contrast)return ''
+  const [question,options]=e.contrast
+  return '<section class="pathContrast"><h3>ميّز بين الاحتمالات</h3>'+text(question)+
+   action(options.map(([v],i)=>btn(esc(v),'contrast('+i+')')).join(''))+
+   '<p role="status" id="contrastNote"></p></section>'
+ }
+ function contrast(n){
+  if(classroom||s.repair===undefined||!$('#contrastNote'))return
+  const [,options,k,extend]=PathData[key()].contrast
+  $('#contrastNote').textContent=options[n][1]+' '+(n===k?extend:'أعد الاختيار.')
+ }
+ function repairPanel(q,d,e){
+  const j=s.repair,c=q.rubric[j],mark=d.saved.marks[j]
+  return '<section class="pathCard pathRepair"><h3>تدريب على «'+esc(c.name)+'»</h3>'+
+   action(q.rubric.map((r,n)=>d.saved.marks[n]<r.points.at(-1)?btn(esc(r.name),'repair('+n+')',j===n?'selected':''):'').join(''))+
+   text(q.stimulus)+text(q.q)+'<b>في المحاولة السابقة</b>'+text(c.descriptions[c.points.indexOf(mark)])+
+   '<b>ما أحتاج إلى إظهاره</b>'+text(c.descriptions.at(-1))+
+   text(c.essential?(mark===0?e.scaffold:e.hint):e.challenge)+contrastPanel(e)+
+   '<label>عدّل الجزء المتعلّق بالمعيار في إجابتك<textarea rows="5" id="repairText" oninput="Learning.revise(this.value)">'+esc(d.revised)+'</textarea></label>'+
+   D('قارن بمحاولتك قبل التنقيح',text(d.text))+D('اختبر وجهًا آخر للحل',text(e.accept)+text(q.a))+
+   '<p id="repairNote" role="status">التنقيح تدريب. لا يحتسب نجاحًا مستقلًا.</p>'+
+   action(btn('راجع النسخة المنقّحة','applyRepair()','primary')+btn('العودة للتقدير','returnToGrade()')+btn('قياس بمثير جديد','fresh()'))+'</section>'
+ }
+ function edit(){
+  const q=item(),d=draft(q)
+  delete s.repair;delete d.revised
+  if(d.saved)d.previousMark=d.saved
+  if(item().paired){delete d.turn;delete d.witness}
+  d.first??=d.text;d.edited=true;d.saved=null;d.submitted=false;keep();refresh()
+ }
+ function markForm(q){
+  return '<section class="pathMark noprint"><h3>'+(q.paired&&draft(q).witness?'تقدير المستمع لما سمعه':q.paired?'محاكاة كتابية للتدريب فقط':teacher?'تقدير المعلّم':'تقييم ذاتي')+'</h3><p>اختر وصفًا لكل معيار. لا تُصحَّح الكتابة آليًا.</p>'+
+   q.rubric.map((c,i)=>'<fieldset><legend>'+esc(c.name)+'</legend>'+c.points.map((v,j)=>'<label><input type="radio" name="rub'+i+'" value="'+v+'" onchange="Learning.total()"> '+N(v)+' · '+esc(c.descriptions[j])+'</label>').join('')+'</fieldset>').join('')+
+   '<p id="pathTotal" role="status">الحد الأعلى '+N(q.max)+'</p>'+action(btn('حفظ التقدير','grade()','primary'))+'</section>'
+ }
+ function marks(q){return q.rubric.map((c,i)=>Number($('input[name="rub'+i+'"]:checked')?.value))}
+ function total(){
+  const q=item()
+  $('#pathTotal').textContent='المجموع '+N(marks(q).filter(Number.isFinite).reduce((a,b)=>a+b,0))+' من '+N(q.max)
+ }
+ function grade(){
+  const q=item(),d=draft(q)
+  if(classroom||!d.submitted||d.saved||q.options)return
+  try{record(q,d,marks(q),q.paired?(d.witness?'المستمع · أداء شفهي':'محاكاة كتابية') :teacher?'المعلّم':'ذاتي',true);delete session.pending}catch(e){$('#pathTotal').textContent=e.message;return}
+  keep();refresh()
+ }
+ function record(q,d,vals,by,final){
+  const pr=progress(q.axis),sum=M.score(q,vals)
+  const independent=!!d.independent&&(!q.paired||data.spoken?.[q.exposure]===d.turnId)&&!lost&&!d.edited&&data.revealed[q.exposure]===d.token&&!history(q.axis).some(x=>x.exposure===q.exposure)
+  const attempt={...sum,at:now(),axis:q.axis,exposure:q.exposure,stage:q.stage,level:q.level,id:q.id,version:q.version,marks:vals,by,independent,
+   delayed:independent&&q.stage==='review'&&pr.ready&&!!d.due,
+   mistake:q.options&&vals[0]===0?d.text:undefined,
+   snapshot:{q:q.q,stimulus:q.stimulus,a:q.a,source:q.source,rubric:q.rubric,skill:q.skill,options:q.options,alternatives:q.alternatives,citations:q.citations}}
+  current().log.push(attempt)
+  if(final)d.saved={...sum,by,independent,marks:vals}
+  save()
+ }
+ // Give a revision task for the criteria actually marked down, without inferring a
+ // diagnosis from the student's text or showing an answer on a fresh attempt.
+ function coaching(q,t){
+  if(q.options||!q.independent||t.k===q.max)return ''
+  const poem=isPoem?[
+   ['حدّد هل تنسب إلى الزمن أو الظاهرة قصدًا أم تصف ما وقع فقط. ضع حكمك في جملة تحتمل الاعتراض.',
+    'استخرج من العبارة الأولى ما يوحي بموقف من الحدث، ومن الثانية ما يثبّت ذلك الموقف أو يغيّره.',
+    'بعد كل شاهد اكتب لماذا يؤيد رأيك أو يحدّ منه. ثم بيّن هل تصمد قراءتك أمام الشاهدين معًا.'],
+   ['احكم على أثر توقّع الفقد. هل أعان المتكلم عند وقوعه؟ تجنّب الاكتفاء بسرد ما حدث.',
+    'ضع علامة عند ما يكشف حاله قبل الفقد وأخرى عند ما يكشف حاله بعده. انتق عبارتين قصيرتين.',
+    'اشرح كيف تغيّرت دلالة التفصيل بين الزمنين، ثم صِل التحوّل بموقفك من الحزن.'],
+   ['سمّ وجه العزّة الذي تراه في الموقفين. ميّز بين ما يقوله المتكلم عن نفسه وما تكشفه أفعاله.',
+    'اختر من كل عبارة لفظًا يدل على قرار أو فعل. تحقّق أن الشاهد الثاني يضيف معنى.',
+    'بيّن ما يعتزّ به المتكلّم في كل موقف، وما يضيفه الموقف الآخر إلى تفسيرك.']
+  ][q.index]:null
+  if(poem)poem.push('اقترح قراءة أخرى ووازن بين قوة شاهدها وشاهد قراءتك ثم علّل الترجيح.')
+  const parts=q.rubric.flatMap((c,j)=>{
+   const v=t.marks[j],max=c.points.at(-1)
+   if(v===max)return []
+   const step=poem?.[j]||(c.essential?c.descriptions.at(-1):'أعد النظر في الجزء الأخير من المطلوب، وفسّر أثر التغيير الذي اقترحته بدليل.')
+   return ['<li><b>'+esc(c.name)+' · '+N(v)+' من '+N(max)+'</b> '+esc(c.descriptions[c.points.indexOf(v)])+' — '+esc(step)+'</li>']
+  })
+  const lessonEntry=PathData[q.axis]
+  return '<section class="pathCard pathCoaching"><h3>ما الذي أنقّحه؟</h3><ol>'+parts.join('')+'</ol>'+text(q.hint)+
+   D('كيف أختبر تعديلي؟',text(lessonEntry.scaffold)+text(lessonEntry.accept))+'<small>نقّح المسودة وقارنها بالأولى، ثم اختر مثيرًا جديدًا للقياس.</small></section>'
+ }
+ function result(q,d){
+  if(!d.saved)return ''
+  const t=d.saved,p=progress(key())
+  return box('<strong>'+N(t.k)+' من '+N(t.max)+' · '+esc(t.by)+' · '+(t.independent?'مستقل':'تدريب')+'</strong>'+
+    text(p.state+' · '+p.next)+q.rubric.map((r,i)=>text(r.name+' — '+r.descriptions[r.points.indexOf(t.marks[i])])).join(''))+
+   coaching(q,t)+(t.essential&&t.k*100>=cfg.threshold*t.max&&t.independent&&q.stage==='pre'?action(btn('تجاوز الشرح وانتقل للتطبيق','fresh()','primary')):'')+
+   (t.k<q.max?action(btn('مثال أقصر',"go('model',"+s.index+",0)")+btn('عالج الخطأ',q.independent?'repair()':"go('practice',"+s.index+",0,1)")):'')
+ }
+ function date(t){return new Date(t).toLocaleDateString('ar-EG')}
+ function locate(k){
+  const [id,n]=k.split('/'),r=catalog.find(x=>x.id===id)
+  return [r,+n]
+ }
+ function jumpAxis(k,ph){
+  const [r,index]=locate(k)
+  if(r.id===lesson())return go(ph,index)
+  session.next=[r.id,index,ph,teacher];keep()
+  if(isPoem)location.href='index.html#'+r.id
+  else openC(r.id)
+ }
+ function resume(){
+  if(session.next?.[0]!==lesson()||classroom)return
+  const [,i,p,mode]=session.next;teacher=!!mode;delete session.next;keep();go(p,i)
+ }
+ function revisit(index,record){
+  const h=history(lesson()+'/'+index),t=h[record]
+  if(!t||classroom)return
+  if(t.version===PATH_VERSION&&M.stage[t.stage]&&['pre','post','retry','review'].includes(t.stage)){
+   const list=bankFor(row(),index,t.level,t.stage),n=list.findIndex(q=>q.id===t.id)
+   if(n>=0&&draft(list[n]).saved&&!reserved(list[n])){
+    go(t.stage,index,t.level,n)
+    return repair()
+   }
+  }
+  go('model',index,0)
+ }
+ function ledger(){
+  const log=current().log
+  const rows=today().map(k=>{
+   const [r,i]=locate(k)
+   return btn(esc(r.t+' · '+r.axes[i][0]),"jumpAxis('"+k+"','review')")
+  }).join('')
+  return '<h2 id="pathTitle" tabindex="-1">سجل المهارات · '+code()+'</h2><h3>مراجعة اليوم</h3>'+(rows?action(rows):'<p>لا توجد مراجعة مستحقّة اليوم.</p>')+
+   '<small>قاعدة تجريبية · '+N(cfg.threshold)+'٪ في مهمتين مستقلتين مختلفتين، إحداهما مؤجّلة، مع تحقيق جزء على الأقل من كل معيار جوهري. يظهر نوع التقدير بجوار النتيجة.</small>'+
+   row().axes.map((a,i)=>{
+    const k=lesson()+'/'+i,p=progress(k),h=history(k),recent=h.at(-1)
+    if(busy(k))return '<article class="pathCard"><h3>'+esc(a[0])+'</h3>'+box(locked)+'</article>'
+    if(h.length)learnWithHelp(k)
+    const lastSuccess=h.findLastIndex(x=>x.independent&&x.k===x.max)
+    const miss=h.slice(lastSuccess+1).filter(x=>x.k<x.max).at(-1)
+    return '<article class="pathCard"><h3>'+esc(a[0])+' · '+p.state+'</h3>'+text(p.next)+
+     '<p>نجاحات مستقلة متتالية · '+N(p.wins)+(p.due?' · المراجعة '+date(p.due):'')+'</p>'+
+     (miss?'<p><b>موضع التعثّر</b> '+esc(miss.mistake||miss.snapshot.rubric.filter((c,j)=>miss.marks[j]<c.points.at(-1)).map(c=>c.name).join('، '))+'</p>'+text(miss.mistake&&bankFor(row(),i,miss.level).find(t=>t.id===miss.id)?.feedback?.[miss.mistake]||PathData[k].hint):'')+
+     action(btn(p.ready?'راجع الآن':p.mastered?'تعمّق':p.failed?'شرح قصير':'تابع',"go('"+(p.ready?'review':p.mastered?'practice':p.failed?'model':recent?'post':'pre')+"',"+i+','+(p.mastered?2:1)+')','primary')+
+      (miss?btn('تدرّب على الخطأ',miss.stage==='practice'?"go('practice',"+i+','+miss.level+','+Math.max(0,bankFor(row(),i,miss.level).findIndex(x=>x.id===miss.id))+')':'revisit('+i+','+h.indexOf(miss)+')')+btn('أعد القياس',"newMeasure("+i+")"):'') )+
+     h.slice().reverse().map(x=>reserved(x)?box(locked):D(M.stage[x.stage]+' · '+N(x.k)+' من '+N(x.max)+' · '+esc(x.by)+' · '+(x.independent?'مستقل':'تدريب')+' · '+date(x.at),
+      text(x.snapshot.stimulus)+text(x.snapshot.q)+text(x.snapshot.a)+x.snapshot.rubric.map((r,j)=>text(r.name+' · '+N(x.marks[j])+' · '+r.descriptions[r.points.indexOf(x.marks[j])])).join(''))).join('')+'</article>'
+   }).join('')+action(btn('تنزيل سجل الملف JSON','exportLog()')+btn('طباعة نتائج الدرس','printTask()'))+
+   '<small>النسخة تتضمن الدرجات والمفاتيح دون إجاباتك الشخصية. سجل الدروس السابق في مساحة المعلّم.</small>'
+ }
+ function download(name,data){
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}))
+  a.download=name+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
+ }
+ function exportLog(){
+  if(classroom)return
+  if(current().log.some(reserved))return modal(locked)
+  download('bayan-skills',{profile:session.code,records:current().log})
+ }
+ function printTask(){window.print()}
+ const fields=['المطالعة','الأدب والنصوص','النحو','الصرف','البلاغة','العروض','التعبير','تطبيق متكامل']
+ let config={semester:1,minutes:60,counts:[1,1,1,1,1,1,1,0],level:1}
+ function pool(semester,field){
+  return catalog.filter(r=>r.book.endsWith(String(semester))&&r.cat.startsWith(field)&&!/للمطالعة/.test(r.t)&&r.id!=='f1-77')
+ }
+ function simulator(){
+  const live=session.practice?.['p'+session.code]
+  if(!teacher&&live&&live.version===PATH_VERSION)return timed(live)
+  return '<h2 id="pathTitle" tabindex="-1">تدريب من إعداد بَيان</h2><section class="noprint"><p>محاكاة قابلة للضبط. لم يُثبت سريان مواصفة النهائي لعام ٢٠٢٦/٢٠٢٧. الأعداد والوقت هنا للتدريب. تتغيّر الدرجات بحسب معايير كل سؤال.</p>'+
+    '<div class="pathGrid"><label>الفصل<select id="simTerm" onchange="Learning.term(+this.value)">'+[1,2].map(v=>'<option value="'+v+'" '+(config.semester===v?'selected':'')+'>'+N(v)+'</option>').join('')+'</select></label>'+
+    '<label>الدقائق<input id="simTime" type="number" min="5" max="300" value="'+config.minutes+'"></label>'+
+    '<label>المستوى<select id="simLevel">'+M.levels.map((v,i)=>'<option '+(config.level===i?'selected':'')+'>'+v+'</option>').join('')+'</select></label>'+
+    fields.map((f,i)=>{
+     const n=pool(config.semester,f).length
+     return '<label>'+f+'<input class="simCount" type="number" min="0" max="'+n+'" value="'+Math.min(config.counts[i],n)+'" '+(!n?'disabled':'')+'></label>'
+    }).join('')+'</div>'+(teacher?'<label>محور الورقة المفردة<select id="singleAxis">'+row().axes.map((a,i)=>'<option value="'+i+'">'+esc(a[0])+'</option>').join('')+'</select></label>':'')+'<p>اختر عدد المهام في كل فرع. عند عرض نموذج تُصنّف مثيراته كتدريب في هذا الجهاز، ولو بدّلت الملف.</p><p role="alert" id="simError"></p>'+
+    action(btn(teacher?'تجميع نموذج جديد':'بدء التدريب المؤقّت','buildExam()','primary')+(teacher?btn('ورقة المحور الحالي','single()')+(!isPoem?btn('منشئ أسئلة الكتاب','old()'):btn('تدريبات القصيدة','old()')):''))+
+    jointSelect()+(teacher?standardsPanel():'')+'</section>'+(teacher&&exam?paper():'')
+ }
+ function term(n){config.semester=n;exam=null;refresh()}
+ function single(){
+  if(!teacher||classroom)return
+  const set=bankFor(row(),+$('#singleAxis').value,$('#simLevel').selectedIndex,'post')
+  if(!$('#simTime').checkValidity()||!$('#simTime').value)return $('#simError').textContent='راجع المدة.'
+  config.minutes=+$('#simTime').value
+  setExam(set.map(q=>({...q,branch:row().cat})))
+ }
+ function setExam(tasks){
+  if(tasks.some(reserved))return $('#simError').textContent=locked
+  for(const q of tasks)data.revealed[q.exposure]=true
+  const form={tasks,minutes:config.minutes,show:false,marks:tasks.reduce((n,q)=>n+q.max,0)}
+  if(teacher)exam=form
+  else{
+   session.practice??={}
+   session.practice['p'+session.code]={...form,answers:[],end:now()+config.minutes*60000,version:PATH_VERSION}
+   data.active??={}
+   for(const q of tasks)data.active[q.exposure]=session.practice['p'+session.code].end
+   keep()
+  }
+  save()
+  refresh()
+ }
+ async function buildExam(){
+  if(classroom)return
+  const err=$('#simError')
+  if(!$$('.simCount,#simTime').every(x=>x.value!==''&&x.checkValidity())){err.textContent='راجع النطاق وعدد الدروس المتاحة في الفرع.';return}
+  config.minutes=+$('#simTime').value;config.level=$('#simLevel').selectedIndex
+  const picked=[]
+  config.counts=$$('.simCount').map((inp,i)=>{
+   const list=pool(config.semester,fields[i])
+   for(let n=0;n<+inp.value;n++)picked.push([fields[i],list.splice(Math.floor(Math.random()*list.length),1)[0]])
+   return +inp.value
+  })
+  if(!picked.length){err.textContent='اختر فرعًا واحدًا على الأقل.';return}
+  err.textContent='جارٍ جمع الأسئلة…'
+  try{
+   await Promise.all(picked.map(([,r])=>load(r.id)))
+   if(!err.isConnected||classroom)return
+   setExam(picked.map(([branch,r])=>{
+    const idx=Math.floor(Math.random()*r.axes.length)
+    const opts=['pre','post','retry'].map(ph=>bankFor(r,idx,config.level,ph)[0]).filter(q=>!reserved(q))
+    if(!opts.length)throw Error('reserved')
+    const unused=opts.filter(q=>!data.revealed[q.exposure]&&!current().seen[q.exposure])
+    const list=unused.length?unused:opts
+    return {...list[Math.floor(Math.random()*list.length)],branch,repeated:!unused.length}
+   }))
+  }catch(e){err.textContent=e.message==='reserved'?locked:'تعذّر تحميل أحد البنوك. أعد المحاولة بعد اكتمال التخزين.'}
+ }
+ let ticker
+ function timed(form){
+  clearInterval(ticker)
+  if(now()>=form.end)form.show=true
+  if(!form.show)ticker=setInterval(()=>{
+   const clock=$('#simClock')
+   if(!clock||classroom)return clearInterval(ticker)
+   const left=Math.max(0,Math.ceil((form.end-now())/1000))
+   clock.textContent='المتبقي '+N(Math.floor(left/60))+' دقيقة و'+N(left%60)+' ثانية'
+   if(!left)finishPaper()
+  },500)
+  return '<h2 id="pathTitle" tabindex="-1">تدريب من إعداد بَيان</h2><h3>المجموع '+N(form.marks)+' · '+N(form.minutes)+' دقيقة</h3>'+
+   (form.tasks.some(q=>q.repeated)?box('يتضمن هذا التدريب مثيرًا سبق عرضه على الجهاز. لا يُحتسب للإتقان.'):'')+
+   (form.show?'<p>انتهى التدريب. قيّم كل معيار بمقارنة إجابتك بالنموذج، مع قبول البدائل المسندة.</p>':'<p id="simClock" role="timer">بدأ الوقت. تُغلق الإجابات عند انتهاء المدة.</p>')+
+   form.tasks.map((q,i)=>'<section class="pathCard"><b>'+N(i+1)+' · '+esc(q.branch)+'</b>'+prompt(q)+
+    (form.show?text(form.answers[i]||'لم تُكتب إجابة.')+solution(q)+q.rubric.map((c,j)=>'<label>'+esc(c.name)+'<select class="examScore" onchange="Learning.scorePaper()"><option value="">اختر التقدير</option>'+
+     c.points.map((v,k)=>'<option value="'+v+'" '+(form.values?.[i]?.[j]===v?'selected':'')+'>'+N(v)+' · '+esc(c.descriptions[k])+'</option>').join('')+'</select></label>').join(''):
+     '<label>إجابتك<textarea oninput="Learning.writePaper('+i+',this.value)" rows="4">'+esc(form.answers[i])+'</textarea></label>')+'</section>').join('')+
+   (form.show?'<p id="examResult" role="status">'+esc(form.result)+'</p>'+action(btn('طباعة النتيجة','printTask()')+btn('إنهاء وفتح نموذج آخر','resetPaper()')):
+    action(btn('تسليم جميع الإجابات','finishPaper()','primary')))
+ }
+ function writePaper(i,value){
+  const form=session.practice['p'+session.code]
+  if(!classroom&&!form.show&&now()<form.end){form.answers[i]=value;keep()}
+ }
+ function finishPaper(){
+  if(teacher||classroom)return
+  const f=session.practice['p'+session.code]
+  f.show=true
+  for(const q of f.tasks)if(data.active?.[q.exposure]===f.end)delete data.active[q.exposure]
+  save();keep();refresh()
+ }
+ function scorePaper(){
+  const form=session.practice['p'+session.code],inputs=$$('.examScore')
+  if(!form.show||classroom)return
+  let k=0,complete=true
+  form.values=form.tasks.map(q=>q.rubric.map(c=>{
+   const val=inputs.shift().value
+   if(val===''||!c.points.includes(+val)){complete=false;return null}
+   k+=+val;return +val
+  }))
+  form.result=(complete?'تقييم ذاتي · ':'التقدير غير مكتمل · ')+N(k)+' من '+N(form.marks)
+  $('#examResult').textContent=form.result;keep()
+ }
+ function resetPaper(){
+  if(!confirm('سيُمسح نص التدريب المؤقّت ودرجته من هذه الجلسة. هل انتهيت من المراجعة؟'))return
+  delete session.practice['p'+session.code];keep();refresh()
+ }
+ function paper(){
+  if(exam.tasks.some(reserved))return box(locked)
+  const names=[...new Set(exam.tasks.map(q=>q.branch))]
+  const dist=names.map(b=>b+' '+N(exam.tasks.filter(q=>q.branch===b).reduce((a,q)=>a+q.max,0))).join(' · ')
+  return '<div id="pathPaper"><h3>'+(exam.show?'دليل التصحيح':'ورقة الطالب')+' · '+N(exam.minutes)+' دقيقة · المجموع '+N(exam.marks)+'</h3>'+text(dist)+
+   action(btn(exam.show?'نسخة الطالب':'مفتاح التصحيح','showKey()')+btn('طباعة النموذج','printTask()')+btn('تصدير النموذج JSON','exportExam()')+btn('تنزيل Word','examWord()'))+
+   exam.tasks.map((q,i)=>'<section class="pathCard"><b>'+N(i+1)+' · '+esc(q.branch)+'</b>'+prompt(q)+(exam.show?text(q.a)+text(q.alternatives.join(' '))+breakdown(q):'<div class="writing"></div>')+'</section>').join('')+'</div>'
+ }
+ function showKey(){if(teacher&&!classroom&&!exam.tasks.some(reserved)){exam.show=!exam.show;refresh()}}
+ async function examWord(){
+  if(classroom||!teacher||exam.tasks.some(reserved))return
+  const sheet=exam,key=sheet.show
+  try{
+   await requireExport('word')
+   if(classroom||!teacher||sheet!==exam||key!==exam.show||exam.tasks.some(reserved))return
+   await writeDoc({id:'practice',title:'تدريب من إعداد بَيان · '+N(sheet.minutes)+' دقيقة · المجموع '+N(sheet.marks),
+    source:'محاكاة تدريبية قابلة للضبط',practice:true,
+    parts:sheet.tasks.map((q,i)=>({title:N(i+1)+' · '+q.branch,ref:q.source,qs:[{...q,passage:q.stimulus,
+     criteria:q.rubric.map(c=>c.name+' — '+c.descriptions.map((v,j)=>N(c.points[j])+' '+v).join(' / ')).join(' • ')+' '+q.alternatives.join(' ')}]}))},key)
+  }catch{modal('تعذّر تصدير المستند. تتوفر طباعة النموذج من هذه الصفحة.')}
+ }
+ function exportExam(){
+  if(classroom||!teacher||exam.tasks.some(reserved))return
+  const tasks=exam.show?exam.tasks:exam.tasks.map(({id,version,q,stimulus,branch,source,max,rubric})=>({id,version,q,stimulus,branch,source,max,criteria:rubric.map(r=>r.name)}))
+  download('bayan-practice',{...exam,tasks})
+ }
+ function plan(){
+  if(classroom)return ''
+  const r=row(),id=r.id
+  if(!PathData[id+'/0']){
+   load(id).then(()=>{const target=$('#planLoading');if(target&&row()?.id===id)target.outerHTML=plan()})
+    .catch(()=>{if($('#planLoading'))$('#planLoading').textContent='تعذّر تجهيز توقيت المحاور. أعد فتح التحضير.'})
+   return '<div id="planLoading" role="status">تجهيز توقيت المحاور…</div>'
+  }
+  const links=PathData[id+'/0'].guide.map(([p,note,url])=>'<li><a target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">ص '+N(p)+'</a> · '+esc(note)+'</li>').join('')
+  return '<section class="axisPlans"><h2>خطة لكل محور</h2>'+
+   r.axes.map((a,i)=>{
+    const e=PathData[id+'/'+i],full=[5,10,15,10,5],quick=[2,4,6,6,2]
+    const k=id+'/'+i
+    if(busy(k)||unfinished(k).length)return '<details data-plan="'+i+'" data-protected><summary>المحور '+N(i+1)+'</summary>'+
+      '<p>خطة ٤٥ دقيقة · خطة ٢٠ دقيقة</p>'+(busy(k)?box(locked):box('توجد محاولة مفتوحة لهذا المحور على الجهاز. سيحوّل عرض الإرشادات المحاولات المفتوحة إلى تدريب، وتبقى مسوّداتها متاحة.')+
+       action(btn('حوّل إلى تدريب واعرض التحضير','unlockPlan('+i+')')))+'</details>'
+    const stages=['أستكشف المعرفة السابقة · '+e.ask,'أنمذج التفكير · '+e.model,'عمل ثنائي · '+e.scaffold,'تطبيق فردي على مثير جديد · '+e.skill,'بطاقة خروج · '+e.exit]
+    return '<details data-plan="'+i+'"><summary>'+N(i+1)+' · '+esc(a[0])+'</summary>'+text(e.skill)+bookLinks(e)+
+     [full,quick].map(t=>'<h3>خطة '+N(t.reduce((a,b)=>a+b))+' دقيقة</h3><ol>'+t.map((m,j)=>'<li>'+N(m)+' د · '+esc(stages[j])+'</li>').join('')+'</ol>').join('')+
+     '<h3>كيف أتابع التعلّم؟</h3>'+text('عند التعثّر · '+e.hint)+text('عند الإتقان · '+e.challenge)+text('قبول الإجابة في التطبيق · '+e.accept)+text('مفتاح الخروج · '+e.exitKey)+workshop(e)+'</details>'
+   }).join('')+(links?D('دليل المعلّم التجريبي ٢٠٢٠ · '+esc(r.guide.type),text(r.guide.evidence)+text(r.guide.limit)+'<ul>'+links+'</ul>'):'')+'</section>'
+ }
+ function resetRole(){
+  teacher=true;exam=null;s=state()
+ }
+ // The portable gallery has no access to this workspace or its assessment state.
+ // Preserve open work here. Only a specific lesson can identify its affected drafts.
+ function filmShelfWarning(){
+  const stored=read()
+  if([data,stored].some(d=>Object.values(d.active||{}).some(end=>end>now()))||
+     Object.values(session.practice||{}).some(r=>!r.show&&r.end>now()))return locked
+  if([data,stored].some(d=>Object.values(d.profiles).some(p=>Object.entries(p.seen).some(([k,v])=>v&&v!=='closed'&&!d.revealed[k]))))
+   return 'لديك محاولة غير مكتملة. افتح الفيلم من صفحة الدرس لحفظ إجابتك ومتابعة التدريب، أو أتمّ المحاولة أولًا.'
+  return ''
+ }
+ function contentAccess(tool){
+  if(tool<0||[5,7,9,10].includes(tool))return true
+  const all=row().axes.map((a,i)=>lesson()+'/'+i)
+  if(all.some(busy))return false
+  for(const k of all)learnWithHelp(k)
+  return true
+ }
+ function useForClass(q){
+  if(!teacher||!q||q.lesson!==lesson()||busy(q.axis))return false
+  learnWithHelp(q.axis)
+  data.revealed[q.exposure]=true
+  return save()
+ }
+ function begin(){
+  if(!row())return
+  const r=row()
+  load(r.id).catch(()=>{})
+  resume()
+ }
+ function classChange(){
+  if(classroom){exam=null;s=state();$('#popup').replaceChildren()}
+  if(row()&&(isPoem?page:tabNo)<0)dashboard()
+ }
+ function privacy(){
+  if(classroom)return
+  if(teacher)return isPoem?info():aboutC()
+  modal('<h2>مسار الطالب</h2><p>افتح درسًا للوصول إلى ملفك ومراجعة اليوم. تظهر أدوات التحضير والطباعة والسجل في مساحة المعلّم داخل الدرس.</p><p>هذا تدريب على جهاز مشترك. لا تُدخل بيانات شخصية. لا تُرفع إجاباتك.</p><button data-add-bayan>إضافة بَيان للشاشة الرئيسية</button>')
+ }
+ function backToPractice(index,level,n){s={...state(),phase:'practice',index,level,n};open('task')}
+ function legacy(){s.legacy=true}
+ function essay(){
+  session.essays??={}
+  return session.essays['p'+session.code]??={fields:{},submitted:false}
+ }
+ function keepEssay(el){
+  if(classroom)return
+  essay().fields[el.id]=el.value;keep()
+ }
+ function finishEssay(){
+  if(classroom)return
+  const a=essay()
+  if(!a.fields.mc||[1,2,3,4].some(i=>!a.fields['essay'+i]?.trim()))return modal('أكمل إجابات الأسئلة الخمسة قبل التسليم.')
+  a.submitted=true;keep();refresh()
+ }
+ window.addEventListener('storage',ev=>{
+  if(ev.key?.endsWith(':'+localKey)&&!lost)data=read()
+ })
+ window.addEventListener('beforeunload',ev=>{if(unsaved&&Object.values(session.drafts).some(d=>d.text&&!d.saved)){ev.preventDefault();ev.returnValue=true}})
+ return {go,resetRole,filmShelfWarning,contentAccess,useForClass,busy,download,lessonRow:row,locked,diagnose,diagKey,turn,witness,joint,refresh,render,home,old,toggle,profile:profilePicker,switchTo,clearDrafts,open,choose,submit,type,compare,edit,repair,contrast,revise,applyRepair,returnToGrade,total,grade,exportLog,printTask,jumpAxis,fresh,revisit,newMeasure,buildExam,showKey,term,exportExam,single,plan,unlockPlan,begin,classChange,privacy,legacy,backToPractice,resumeGrade,
+  essay,keepEssay,finishEssay,finishPaper,resetPaper,scorePaper,writePaper,examWord,active:item,load,teacher:()=>teacher,showTeacher:()=>{teacher=true},reset:()=>{s=state()},get state(){return s}}
+})()
+
+;
+// ---- skill-match.js ----
+// Local nearest-example classifier. The catalogue is immutable during a session.
+// Only explanation vectors are cached. A phrase and its ranking live for one call.
+const SkillMatch = (() => {
+  const models = new WeakMap()
+  const normalize = text => text.normalize('NFKC')
+    .replace(/[\u0610-\u061a\u0640\u064b-\u065f\u0670\u06d6-\u06ed]/g, '')
+    .replace(/[إأآٱ]/g, 'ا').replace(/ى/g, 'ي')
+  const common = new Set(normalize(
+    'هذا هذه هؤلاء هذان ذلك تلك هنا هناك الذي التي الذين اللاتي منها منه ومن إلى على وفي فيه فيها ' +
+    'وهو وهي وما وقد كان كانت يكون تكون عليه عليها عنها عند قبل بعد بين حين حتى كيف لماذا ماذا ' +
+    'كذلك نفسه نفسها لأن أنه أنها كما إذا بما أما ولكن لكن دون مثل بينما حول أكثر أحد آخر ' +
+    'بعض نفس شرح درس مثال كلمة عبارة فكرة معنى سؤال إجابة لغة عربية'
+  ).split(' '))
+
+  function terms(text) {
+    const counts = new Map(), spelling = new Map()
+    const add = term => counts.set(term, (counts.get(term) || 0) + 1)
+    let previous = ''
+    for (const raw of text.match(/[ء-غف-يٱ\u0610-\u061a\u0640\u064b-\u065f\u0670\u06d6-\u06ed]+/g) || []) {
+      // Strip the article, including attached conjunctions and prepositions,
+      // only if at least three letters remain. Keep the actual spelling as a clue.
+      const term = normalize(raw).replace(/^[وف]?(?:[بك]?ال|لل)(?=.{3})/, '')
+      if (term.length < 3 || common.has(term)) {
+        previous = ''
+        continue
+      }
+      add(term)
+      if (!spelling.has(term)) spelling.set(term, raw)
+      if (previous) add(previous + ' ' + term)
+      previous = term
+    }
+    return { counts, spelling }
+  }
+
+  function vector(counts, idf) {
+    const weights = new Map()
+    let squared = 0
+    for (const [term, count] of counts) {
+      if (!idf.has(term)) continue
+      // Adjacent pairs help distinguish expressions sharing a single word.
+      const weight = (1 + Math.log(count)) * idf.get(term) * (term.includes(' ') ? 0.65 : 1)
+      weights.set(term, weight)
+      squared += weight * weight
+    }
+    if (squared) for (const [term, weight] of weights) weights.set(term, weight / Math.sqrt(squared))
+    return weights
+  }
+
+  function train(catalog) {
+    const samples = [], frequency = new Map(), idf = new Map()
+    for (const row of catalog) {
+      row.axes.forEach((axis, index) => {
+        const label = { key: row.id + '/' + index, title: axis[0], lesson: row.t }
+        // The poem has title-only catalogue entries. Its actual explanations
+        // are per verse, with one-based inclusive boundaries in axes.js.
+        const texts = row.id === 'm1-16'
+          ? V.slice(axes[index][1] - 1, axes[index][2]).map(verse => verse[2])
+          : [axis[2]]
+        for (const text of texts) {
+          const { counts, spelling } = terms(text)
+          for (const term of counts.keys()) frequency.set(term, (frequency.get(term) || 0) + 1)
+          samples.push({ label, counts, spelling })
+        }
+      })
+    }
+    for (const [term, n] of frequency) idf.set(term, 1 + Math.log((1 + samples.length) / (1 + n)))
+    const examples = samples.map(({ label, counts, spelling }) => ({
+      label, spelling, weights: vector(counts, idf)
+    }))
+    return { examples, idf, frequency }
+  }
+
+  function predict(catalog, phrase) {
+    if (typeof phrase !== 'string' || !phrase.trim()) return []
+    if (!models.has(catalog)) models.set(catalog, train(catalog))
+    const { examples, idf, frequency } = models.get(catalog)
+    const { counts, spelling } = terms(phrase)
+    const query = vector(counts, idf)
+    if (!query.size) return []
+    const best = new Map()
+    for (const example of examples) {
+      const { label, weights } = example
+      let value = 0
+      const matched = []
+      for (const [term, weight] of query) {
+        if (!weights.has(term)) continue
+        const contribution = weight * weights.get(term)
+        value += contribution
+        if (!term.includes(' ')) matched.push({ term, contribution })
+      }
+      // Abstain on incidental overlap. A lone word must be distinctive and
+      // account for a meaningful share of the group's wording.
+      if (!matched.length || matched.length * 8 < spelling.size) continue
+      if (matched.length === 1) {
+        const { term } = matched[0]
+        if (frequency.get(term) > (term.length === 3 ? 1 : 3)) continue
+      }
+      if (value <= (best.get(label.key)?.value || 0)) continue
+      const clues = matched.sort((a, b) => b.contribution - a.contribution)
+        .slice(0, 3).map(({ term }) => example.spelling.get(term))
+      best.set(label.key, { ...label, clues, value: Math.min(1, value) })
+    }
+    return [...best.values()].sort((a, b) => b.value - a.value).slice(0, 3)
+  }
+
+  return { predict }
+})()
+
+;
+// ---- teacher-desk.js ----
+// A lesson meeting is held in memory. Only a teacher's explicit save writes evidence.
+const TeacherDesk=(()=>{
+ // Keep the original storage key so previously saved class notes remain available.
+ const row=()=>Learning.lessonRow(), storeKey='ejada.1', sessions=new Map()
+ const stages=['سؤال البداية','جرّب المصنّف','سؤال الخروج','سجلّ الحصّة']
+ const arabic=x=>String(x).replace(/\d/g,n=>'٠١٢٣٤٥٦٧٨٩'[n]).replace('.', '٫')
+ const html=x=>esc(String(x??''))
+ const button=(txt,fn,kind='')=>B(txt,'TeacherDesk.'+fn,kind)
+ const note=x=>'<p class="labNote">'+html(x)+'</p>'
+ let pos=0,i=0,opened=false,shown=false,selected=null,forLesson=''
+ const axis=()=>row().id+'/'+i
+ const current=()=>{
+  if(!sessions.has(axis()))sessions.set(axis(),{version:PATH_VERSION,key:axis(),tries:[],date:new Date().toLocaleDateString('sv-SE'),used:[],size:'',pre:'',post:'',phrase:'',reason:'',next:''})
+  return sessions.get(axis())
+ }
+ function history(){
+  const data=JSON.parse(bayanShelfStore.getItem(storeKey)||'[]')
+  if(!Array.isArray(data))throw Error('invalid data')
+  return data
+ }
+ async function start(n=0){
+  const r=row()
+  if(!r||!Learning.teacher()||classroom)return
+  try{await Learning.load(r.id)}catch{return modal('تعذّر فتح محتوى الدرس. أعد المحاولة بعد التحقّق من ملفات التطبيق.')}
+  if(!Learning.teacher()||r.id!==row()?.id||classroom)return
+  if(forLesson!==r.id){i=0;forLesson=r.id}
+  selected=null;go(n)
+ }
+ function go(n){
+  if(!Learning.teacher()||n<0||n>3||classroom&&n===3)return
+  pos=n;shown=opened=false;selected=null;draw()
+ }
+ function leave(){
+  if(classroom)projectMode(false)
+  if(isPoem)home();else lessonC()
+ }
+ function project(){
+  if(classroom||!Learning.teacher()||pos===3)return
+  shown=false;selected=null;projectMode(true)
+  if(classroom)draw()
+ }
+ function stop(){
+  if(!classroom)return
+  projectMode(false);shown=false;opened=false
+  draw()
+ }
+ function change(n){
+  if(!row().axes[n])return
+  i=n;go(pos)
+ }
+ function msg(t){const a=$('#labStatus');if(a){a.textContent=t;a.focus()}}
+ function field(k,v){
+  if(!['size','pre','post','date','reason','next','phrase','goal'].includes(k)||classroom&&k!=='phrase')return
+  current()[k]=v
+ }
+ function question(){return bankFor(row(),i,1,pos===0?'pre':'post')[0]}
+ function reveal(){
+  if(!Learning.teacher()||![0,2].includes(pos))return
+  const q=question()
+  if(!Learning.useForClass(q))return msg('تعذر توثيق عرض المهمّة. راجع حفظ البيانات أو أكمل التدريب المؤقّت أولًا.')
+  opened=true
+  const d=current()
+  if(!d.used.includes(q.id))d.used.push(q.id)
+  draw()
+ }
+ function answer(){
+  if(!opened||classroom||![0,2].includes(pos))return
+  shown=!shown;draw()
+ }
+ function assessment(){
+  const q=question()
+  const step=pos===0?'اطرح السؤال قبل النقاش. اطلب من كل طالب استجابة قصيرة.':'استخدم السؤال الجديد مع المجموعة نفسها، وبالمستوى والمعيار نفسيهما.'
+  const controls=button(pos===0?'انتقل إلى تجربة الصف':'راجع سجلّ الحصّة','go('+(pos===0?1:3)+')')
+  if(!opened)return '<h2>'+stages[pos]+'</h2><p>'+step+'</p>'+
+    note('الفتح يعرض مهمة القياس المتوسطة على الصف. تصبح هذه الصيغة تدريبًا في المعاينة على هذا الجهاز، ويبقى البديل المستقل متاحًا.')+
+    '<div class="actions">'+button('اعرض السؤال','reveal()','primary')+(pos===2&&classroom?'':controls)+'</div>'
+  const oral=q.paired?'<p>استمع إلى كلّ ثنائي. بعد توضيح الرأي يضيف المحاور اعتراضًا جديدًا. احسب الردود الشفهية التي شهدتَها فقط.</p>':''
+  return '<span class="eyebrow">'+stages[pos]+' · '+N(q.max)+' درجات</span><p class="labPrompt">'+html(q.stimulus)+'</p><h2>'+html(q.q)+'</h2>'+oral+
+    '<div class="labCriteria">'+q.rubric.map(c=>'<span>'+html(c.name)+' · '+N(c.points.at(-1))+'</span>').join('')+'</div>'+
+    (shown&&!classroom?'<aside class="private"><h3>للمعلّم بعد جمع الإجابات</h3><p>'+html(q.a)+'</p>'+q.rubric.map(c=>'<p><b>'+html(c.name)+'</b><br>'+c.descriptions.map((t,n)=>N(c.points[n])+' · '+html(t)).join('<br>')+'</p>').join('')+'</aside>':'')+
+    '<div class="actions">'+(classroom?(pos===0?controls:button('إنهاء العرض','stop()','primary')):button(shown?'احجب دليل التصحيح':'دليل التصحيح بعد جمع الإجابات','answer()')+controls)+'</div>'
+ }
+ function example(){
+  const a=row().axes[i]
+  return (isPoem?V[axes[i][1]-1][2]:a[2]).split(/[.؟]/u).filter(t=>t.trim().length>10)[0]||PathData[axis()].model
+ }
+ function fill(){
+  const el=$('#classPhrase')
+  if(el){el.value=example().trim().slice(0,340);field('phrase',el.value);el.focus()}
+ }
+ function classify(){
+  const phrase=current().phrase.trim()
+  if(!phrase||!/[ء-غف-يٱ]{2,}/.test(phrase.normalize('NFKC').replace(/[ـً-ٰٟ]/gu,'')))return msg('اكتب عبارة عربية قصيرة قالها الصف أو جرّب مثال الدرس.')
+  const d=current()
+  if(d.tries.at(-1)?.phrase===phrase)return msg('عدّل العبارة لتلاحظ أثر التغيير في الترشيح.')
+  const matches=SkillMatch.predict(catalog,phrase).map(({key,title,lesson,clues})=>({key,title,lesson,clues}))
+  d.tries.push({phrase,matches,sample:phrase===example().trim().slice(0,340)})
+  if(d.tries.length>6)d.tries.shift()
+  draw()
+  $('#labOutcome')?.focus()
+ }
+ function attempt(x){
+  if(!x)return ''
+  return '<article class="labMatch"><small>'+(x.sample?'مثال من الشرح':'عبارة أدخلها المعلّم')+'</small><p>«'+html(x.phrase)+'»</p>'+
+    (x.matches.length?x.matches.map((m,n)=>'<div class="candidate"><b>'+N(n+1)+' · '+html(m.title)+'</b> <small>'+html(m.lesson)+'</small><p>قرائن اللفظ · '+m.clues.map(t=>'<mark>'+html(t)+'</mark>').join(' ')+'</p></div>').join(''):
+     '<p>لم يجد المصنّف قرائن كافية. أضيفوا شاهدًا أدقّ أو ناقشوا ما أغفلته الكلمات.</p>')+'</article>'
+ }
+ function laboratory(){
+  const d=current(),last=d.tries.at(-1)
+  return '<h2>هل أصاب المصنّف؟</h2><p>اقترحوا عبارة من الدرس وتوقّعوا المهارة الأقرب. بعد ظهور الترشيح تدافع مجموعة عنه وتعترض أخرى بشاهد. غيّروا كلمة ثم قارنوا النتيجتين.</p>'+
+    '<label for="classPhrase">عبارة الصف دون أسماء أو بيانات شخصية</label><textarea id="classPhrase" maxlength="340" rows="2" autocomplete="off" oninput="TeacherDesk.field(\'phrase\',this.value)">'+html(d.phrase)+'</textarea>'+
+    '<div class="actions">'+button('صنّف العبارة','classify()','primary')+button('استخدم مثالًا من الشرح','fill()')+(last?button('انتقل إلى السؤال الجديد','go(2)'):'')+'</div>'+
+    (last?'<section id="labOutcome" tabindex="-1"><h3>'+(d.tries.length>1?'كيف تغيّر الترشيح؟':'ما الدليل على قبول الترشيح أو ردّه؟')+'</h3><div class="labPair">'+d.tries.slice(-2).map(attempt).join('')+'</div></section>':'')+
+    note('يقارن المصنّف المحلي ألفاظ العبارة بشروح ٢٢١ محورًا. قد يتشابه اللفظ ويختلف المعنى. لا يضع درجة ولا يرسل العبارة إلى أي خدمة.')+
+    D('كيف يعمل؟',note('يتعلّم من أمثلة لها عناوين معروفة. يعطي الكلمات الأقل شيوعًا وأزواج الكلمات وزنًا أكبر باستخدام TF-IDF، ويرتّب الشروح بحسب تشابه جيب التمام. قد يمتنع عن الترشيح. قارنوا بين الجملة ونفيها لتكتشفوا حدود التصنيف.'))
+ }
+ function count(s){
+  const raw=String(s).trim().replace(/[٠-٩]/g,x=>'٠١٢٣٤٥٦٧٨٩'.indexOf(x)).replace(/[۰-۹]/g,x=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(x))
+  return /^\d{1,5}$/.test(raw)?Number(raw):NaN
+ }
+ function measure(d){
+  const [n,a,b]=[d.size,d.pre,d.post].map(count)
+  if(!n||![a,b].every(x=>Number.isInteger(x)&&x>=0&&x<=n))return null
+  const fmt=v=>arabic(Number(v.toFixed(1)))
+  return {size:n,pre:a,post:b,delta:100*(b-a)/n,summary:'قبل النشاط '+fmt(a)+' من '+fmt(n)+' ('+fmt(a*100/n)+'٪) · بعده '+fmt(b)+' من '+fmt(n)+' ('+fmt(b*100/n)+'٪) · '+(b===a?'لا تغيّر':(b>a?'ارتفاع':'انخفاض')+' بمقدار '+fmt(Math.abs((b-a)*100/n))+' نقطة مئوية')}
+ }
+ function recalculate(){
+  const x=measure(current())
+  $('#labResult').textContent=x?x.summary:'أدخل أعدادًا صحيحة للمجموعة نفسها. لا يتجاوز عدد الناجحين عدد المشاركين.'
+ }
+ function paper(d){
+  const e=PathData[d.key],m=measure(d)
+  return '<article class="labSheet"><small>بَيان · سجلّ الحصّة · '+html(d.date)+'</small><h2>'+html(row().t)+' · '+html(row().axes[i][0])+'</h2><p><b>الهدف</b> '+html(d.goal||e.skill)+'</p>'+
+   '<p><b>أداة التحقّق</b> مقارنة اقتراح المصنّف المحلّي بشاهد من المنهج وتبرير القبول أو الاعتراض.</p>'+
+   '<p>مهمّتان بالمستوى المتوسط للمجموعة نفسها. النجاح وفق قاعدة المسار، بلوغ ٨٠٪ مع جزء صحيح في كل معيار جوهري.</p>'+
+   '<div class="labResult">'+html(m?.summary)+'</div><div class="labPair">'+d.tries.map(attempt).join('')+'</div>'+
+   '<p><b>الدليل من نقاش الصف</b> '+html(d.reason)+'</p><p><b>الإجراء اللاحق</b> '+html(d.next)+'</p>'+
+   '<p>المهمتان · '+html(d.used.join(' ، '))+'</p><small>سجّل المعلّم هذه الأعداد. لا يكفي الفرق بين النتيجتين لتحديد سبب التغيّر.</small></article>'
+ }
+ function evidence(){
+  const d=current(),e=PathData[axis()],m=measure(d)
+  const inp=(label,k,opts='')=>'<label>'+label+'<input autocomplete="off" '+opts+' value="'+html(d[k])+'" id="lab-'+k+'" oninput="TeacherDesk.field(\''+k+'\',this.value);TeacherDesk.recalculate()"></label>'
+  let rows=[]
+  try{rows=history().filter(x=>x.key===axis())}catch{return '<p role="alert">تعذّرت قراءة سجلّ الحصص. لن نكتب فوقه. تحقّق من إتاحة التخزين المحلي.</p>'}
+  if(selected)return paper(selected)+'<div class="actions noprint">'+button('طباعة السجلّ','printSheet()','primary')+button('تنزيل بيانات الحصّة','exportOne()')+button('العودة إلى سجلّ الحصّة','go(3)')+'</div>'
+  return '<h2>سجلّ الحصّة</h2>'+note('دوّن ما لاحظته في إجابات الطلبة دون أسماء أو بيانات شخصية. تُحفظ الملاحظات على هذا الجهاز فقط عند اختيار «حفظ السجلّ».')+
+   (rows.length?'<div class="actions savedLab">'+rows.map((x,j)=>button('حصّة '+N(j+1)+' · '+html(x.date),'read('+j+')')).join('')+'</div>':'')+
+   '<div class="labForm">'+inp('تاريخ الحصة','date','type="date"')+inp('عدد المشاركين','size','inputmode="numeric"')+inp('نجحوا في البداية','pre','inputmode="numeric"')+inp('نجحوا في الخروج','post','inputmode="numeric"')+'</div>'+
+   '<div id="labResult" class="labResult" role="status">'+html(m?.summary||'لم تُدخل نتائج مكتملة بعد.')+'</div>'+
+   note('احسب الطالب إذا بلغ ٨٠٪ مع جزء صحيح على الأقل في كل معيار جوهري. قارن المجموعة نفسها في المهمتين. لا يثبت الفرق سبب التحسّن.')+
+   [['goal','هدف التعلّم',e.skill],['reason','كيف برّر الطلبة اختيارهم أو صحّحوا الخطأ؟ اذكر مثالًا من النقاش.',''],['next','ما الذي ستفعله في الحصّة التالية؟','']].map(([k,t,v])=>'<label>'+t+'<textarea rows="2" maxlength="550" id="lab-'+k+'" oninput="TeacherDesk.field(\''+k+'\',this.value)">'+html(d[k]??v)+'</textarea></label>').join('')+
+   '<p>مقترح للمعلّم · '+html(m&&m.post===m.size?e.challenge:e.hint)+'</p>'+
+   note('اعرض سؤالَي البداية والخروج وجرّب عبارة من الصف. يشمل السجلّ آخر محاولتين والأعداد وملاحظاتك.')+
+   '<div class="actions">'+button('حفظ السجلّ','save()','primary')+button('مسوّدة جديدة','reset()')+'</div>'
+ }
+ function save(){
+  if(classroom||!Learning.teacher()||selected||pos!==3)return
+  const d=current(),m=measure(d)
+  if(!m||!d.date||!d.reason.trim()||!d.next.trim()||!(d.goal??PathData[axis()].skill).trim())return msg('أكمل التاريخ والأعداد وهدف التعلّم ومثال النقاش والخطوة التالية.')
+  if(d.used.length!==2||!d.tries.slice(-2).some(x=>!x.sample))return msg('اعرض سؤالَي القياس وجرّب عبارة حقيقية من الصف قبل حفظ السجلّ.')
+  const record={...d,...m,tries:d.tries.slice(-2),goal:d.goal??PathData[axis()].skill}
+  delete record.phrase
+  try{
+   const all=history()
+   if(all.some(a=>JSON.stringify(a)===JSON.stringify(record)))return msg('هذا السجلّ محفوظ بالفعل.')
+   const expected=JSON.stringify([...all,record])
+   bayanShelfStore.setItem(storeKey,expected)
+   if(bayanShelfStore.getItem(storeKey)!==expected)throw Error('storage')
+   selected=record;draw()
+  }catch{msg('تعذّر الحفظ. تبقى المسوّدة في الذاكرة حتى إغلاق الصفحة.');$('#labStatus')?.insertAdjacentHTML('afterend',button('نزّل المسوّدة','draftFile()'))}
+ }
+ function read(n){
+  if(classroom||!Learning.teacher()||pos!==3)return
+  selected=history().filter(x=>x.key===axis())[n];draw()
+ }
+ function reset(){
+  if(!classroom&&confirm('بدء حصّة أخرى؟ ستُترك المسوّدة غير المحفوظة وتبقى سجلات الحصص المحفوظة.')){sessions.delete(axis());go(0)}
+ }
+ function printSheet(){if(selected&&pos===3&&!classroom)window.print()}
+ function exportOne(){if(selected&&pos===3&&!classroom)Learning.download('bayan-'+row().id+'-'+selected.date,selected)}
+ function draftFile(){if(pos===3&&!classroom)Learning.download('bayan-draft',current())}
+ function draw(){
+  if(!Learning.teacher()||!row()||row().id!==forLesson||classroom&&pos===3)return
+  const options=row().axes.map(([t],j)=>'<option value="'+j+'" '+(j===i?'selected':'')+'>'+N(j+1)+' · '+html(t)+'</option>').join('')
+  const block=row().axes.some((_,j)=>Learning.busy(row().id+'/'+j))
+  if(!block&&pos===1)Learning.contentAccess(1)
+  $('main').innerHTML='<section id="teachingLab" dir="rtl"><div class="heading noprint">'+(classroom?button('إنهاء العرض','stop()','primary'):button('أدوات الدرس','leave()','plain'))+
+    '<strong>'+html(row().t)+'</strong>'+(!classroom&&pos!==3?button('عرض للصف','project()','primary'):'')+'</div>'+
+    '<div class="labBar noprint"><label>المحور<select id="labAxis" onchange="TeacherDesk.change(+this.value)">'+options+'</select></label><div class="actions">'+stages.map((t,j)=>classroom&&j===3?'':button(N(j+1)+' · '+t,'go('+j+')',j===pos?'selected':'')).join('')+'</div></div>'+
+    '<div class="labBody">'+(block?note(Learning.locked):pos===1?laboratory():pos===3?evidence():assessment())+'<p role="status" id="labStatus" tabindex="-1"></p></div></section>'
+  focusMain()
+ }
+ return {start,go,change,leave,project,stop,fill,reveal,answer,classify,field,recalculate,save,read,reset,printSheet,exportOne,draftFile,measure}
+})()
+
+;
+// ---- film-player.js ----
+// Shared by the lesson workspace and the portable film library.
+function createBayanPlayer(films,modal,root){
+  const $=selector=>document.querySelector(selector)
+  const $$=selector=>document.querySelectorAll(selector)
+  const N=n=>String(n).replace(/\d/g,d=>'٠١٢٣٤٥٦٧٨٩'[d])
+  const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+  const marker = '<svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M6 4v16M18 4v16M2 9h4M2 15h4M18 9h4M18 15h4"/><path fill="currentColor" stroke="none" d="M10 8.1v7.8l5.9-3.9z"/></svg>'
+  let current = null
+  function close(){
+    if(!current)return
+    const {player,dialog,mark}=current
+    current=null
+    mark.abort()
+    player.pause()
+    player.removeAttribute('src')
+    player.load()
+    if(dialog.open)dialog.close()
+    dialog.classList.remove('filmTheatre')
+    dialog.removeAttribute('aria-labelledby')
+    if($('#filmRoom'))$('#popup').replaceChildren()
+  }
+  function open(row){
+    if(current||!row||!Object.hasOwn(films,row.id))return
+    const dialog=$('dialog')
+    if(dialog.open)return
+    for(const player of $$('audio,video'))player.pause()
+    const frames=films[row.id]
+    const url=root+row.id+'.mp4'
+    const markup='<article id="filmRoom" dir="rtl">'+
+      '<div class="filmHeading">'+marker+'<h2 id="filmTitle">'+esc(row.t)+'</h2></div>'+
+      '<video id="filmPlayer" playsinline controls preload="metadata" dir="ltr" aria-label="'+esc(row.t)+'" aria-describedby="filmHelp"></video>'+
+      '<div class="filmFoot"><div class="filmChapters" aria-label="مشاهد الفيلم" role="group">'+
+        frames.map((lines,i)=>'<button type="button" data-frame="'+i+'" aria-label="المشهد '+N(i+1)+' · '+esc(lines[0])+'" title="'+esc(lines[0])+'">'+N(i+1)+'</button>').join('')+
+      '</div><div class="filmOpts"><button type="button" id="filmRestart" aria-label="إعادة الفيلم من البداية" title="إعادة الفيلم من البداية"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4v6h6M3.5 10a9 9 0 1 1 1.7 8"/></svg></button><button type="button" id="filmQuestion">سؤال النقاش</button><a class="filmSave" download="Bayan-'+row.id+'.mp4" href="'+url+'">تنزيل الفيلم</a></div></div>'+
+      '<p id="filmHelp" role="status" hidden></p>'+
+      '<details id="filmTranscript"><summary>نصّ المشاهد</summary><ol>'+
+       frames.map((lines,i)=>'<li><button type="button" data-frame="'+i+'" aria-label="انتقل إلى المشهد '+N(i+1)+'">'+N(i+1)+'</button><p>'+lines.map(esc).join('<br>')+'</p></li>').join('')+
+      '</ol></details></article>'
+    const mark=new AbortController(), opts={signal:mark.signal}
+    dialog.classList.add('filmTheatre')
+    dialog.setAttribute('aria-labelledby','filmTitle')
+    modal(markup)
+    const player=$('#filmPlayer'),info=$('#filmHelp'),transcript=$('#filmTranscript'),question=$('#filmQuestion')
+    const ctx=current={player,dialog,mark}
+    let scene=-1, target=null, failed=false, jump=0, stoppedSeek=null
+    const fallback=()=>{
+      if(current!==ctx)return
+      failed=true
+      player.hidden=true
+      info.hidden=false
+      info.textContent='تعذّر تشغيل الفيلم هنا. افتح ملف الفيديو من مجلّد الأفلام أو تابع نصّ المشاهد.'
+      transcript.open=true
+      for(const el of $$('#filmRoom [data-frame],#filmQuestion,#filmRestart'))el.disabled=true
+    }
+    function update(){
+      const n=Math.min(7,Math.floor(player.currentTime/7.5))
+      if(scene===n)return
+      scene=n
+      for(const el of $$('#filmRoom [data-frame]')){
+        if(Number(el.dataset.frame)===n)el.setAttribute('aria-current','step')
+        else el.removeAttribute('aria-current')
+      }
+    }
+    function seek(n,hold=false){
+      if(failed)return
+      if(!Number.isFinite(player.duration)){target=[n,hold];return}
+      target=null
+      const serial=++jump,wasPlaying=!player.paused
+      stoppedSeek=null
+      player.pause()
+      if(transcript.open){transcript.open=false;dialog.scrollTop=0}
+      const place=()=>{
+        if(current!==ctx||serial!==jump||failed||hold&&!player.paused)return
+        // Land beyond the dissolve so even a paused discussion frame is legible.
+        const time=n===0?0:n*7.5+(hold?3:2)
+        if(hold)stoppedSeek={time,serial,retries:1}
+        player.currentTime=time
+        update()
+        if(!hold)play()
+      }
+      // Let the audio clock settle before a stopped seek in WebKit.
+      if(hold&&wasPlaying)requestAnimationFrame(()=>requestAnimationFrame(place))
+      else place()
+    }
+    function play(){
+      player.play()?.catch(err=>{
+        if(current!==ctx||failed||err.name==='AbortError')return
+        if(err.name==='NotSupportedError')return fallback()
+        info.textContent='اضغط زرّ التشغيل في الفيديو للبدء.'
+        info.hidden=false
+      })
+    }
+    const on=(el,type,fn)=>el.addEventListener(type,fn,opts)
+    on(dialog,'close',close)
+    on(window,'pagehide',close)
+    on(window,'hashchange',close)
+    on(document,'visibilitychange',()=>{if(document.hidden)player.pause()})
+    on(player,'error',fallback)
+    on(player,'timeupdate',update)
+    on(player,'seeked',()=>{
+      if(player.seeking)return
+      // A paused seek can inherit a tick of the old audio clock. Correct a
+      // missed frame once, without snapping back a later manual seek.
+      const pending=stoppedSeek
+      stoppedSeek=null
+      if(pending&&pending.serial===jump&&player.paused&&pending.retries){
+        const drift=player.currentTime-pending.time
+        if(Math.abs(drift)<0.25&&(drift < -1e-6||drift >= 1/24)){
+          stoppedSeek={...pending,retries:0}
+          player.currentTime=pending.time
+        }
+      }
+      update()
+    })
+    on(player,'play',()=>{stoppedSeek=null})
+    on(player,'loadedmetadata',()=>{if(target)seek(...target)})
+    on(player,'playing',()=>{info.hidden=true})
+    on(player,'ended',()=>seek(7,true))
+    on(transcript,'toggle',()=>{if(transcript.open)player.pause()})
+    on($('#filmRestart'),'click',()=>seek(0))
+    on(question,'click',()=>seek(7,true))
+    for(const el of $$('#filmRoom [data-frame]'))on(el,'click',()=>seek(Number(el.dataset.frame)))
+    player.src=url
+    update()
+    play()
+  }
+  return {open,marker,close}
+}
+
+;
+// ---- cinema.js ----
+// The movie is deliberately loaded on request, never when the lesson is listed.
+const BayanCinema = (() => {
+  const films = {"m1-12":[["أبو الطيّب المتنبّي","بين شاعر وأمير","كيف ينقلب المدح عتابًا؟","المؤنس • الفصل الأوّل"],["من الكوفة إلى السماوة","خالط الصبيّ أعراب السماوة.","تلقّف من أفواههم","فصيح الكلام."],["في مجلس سيف الدولة","أُعجب بانتصارات الأمير،","فمدحه. وكان يرى لنفسه","منزلةً في ذلك المجلس."],["من عتابه للأمير","«يا أعدلَ الناسِ","إلّا في معاملتي»","توقّف قليلًا عند «إلّا»."],["موضع الخصومة","مدح عدلَ الأمير،","وشكا ما لقيه منه.","فمَن يُنصفه من الأمير؟"],["في مصر","ورجا من كافور ولايةً،","وطال انتظاره","دون أن يبلغ ما أراد."],["ما حملته الرحلة","أخذ من البادية لسانه،","وحمل إلى مجالس الأمراء","طموحًا يتجاوز قول الشعر."],["للنقاش • ص ١٢–١٤","أيّهما أجرأ في رأيك،","أن تطلب ولايةً أم تعاتب","أميرًا في عدله؟","دافع عن اختيارك من السيرة."]],"m1-16":[["[موسيقى] رسالة إلى جدّتي","كيف صار الفرح حزنًا؟"],["الكوفة. طال غياب الحفيد.","فكتبت الجدّة تشكو إليه شوقها وتنتظر أن تراه من جديد."],["تعذّر عليه بلوغ الكوفة، فكتب إليها من بغداد","يرجو أن تلحق به هناك."],["وصل الكتاب. قبّلت الجدّة رسالة حفيدها،","وغلبها الفرح حتى ماتت."],["أتاها كتابي بعد يأس وترحة","فماتت سرورًا بي فمُتُّ بها غمّا.","اقرأ العجز ثانيةً. مَن الذي يروي الحكاية؟"],["ماتت الجدّة حقًّا، أمّا الحفيد","فصوّر شدّة حزنه موتًا."],["كذا أنا يا دنيا إذا شئتِ فاذهبي","ويا نفسُ زيدي في كرائهها قُدُمًا.","يأمر الدنيا أن تذهب، ونفسه أن تتقدّم."],["هل انتهى الحزن؟ أم أن الفخر طريقة لمواجهته؟","استدلّ ببيتين من القصيدة."]],"m1-22":[["من خصائص شعر المتنبّي","صوتٌ بين أصوات","كيف نعرف ما أضافه الشاعر؟","المؤنس • الفصل الأوّل"],["في صحبة السابقين","يسمع القارئ في شعره","أصداء شعراء سبقوه،","ويجد للمتنبّي صوته."],["تجربة خاصّة","فقدَ جدّته.","بأيّ كلمة يبدأ رثاءها؟"],["مطلع المرثيّة","«ألا لا أرى الأحداث حمدًا","ولا ذمّا»","البيت الأوّل • ص ١٦"],["قبل حكاية الفقد","بدأ بحكمة في حوادث الدهر.","وقد يجد فيها من فقد عزيزًا","عبارةً عن حزنه."],["ما بقي من البناء","تتكرّر الميم رويًّا،","وتتوالى الأبيات","على وزن واحد."],["من أين دخل إلى غرضه؟","حافظ على الوزن والقافية،","واختار الحكمة مدخلًا","إلى خبر الفقد."],["للنقاش • ص ١٦ و٢٢–٢٣","لو بدأ بخبر موت جدّته،","ماذا كان سيتغيّر","في وقع الرثاء؟","قارِن بين المطلع وبيت الرسالة."]],"m1-24":[["ملأ الدنيا وشغل الناس","ديوانٌ لا يهدأ","لماذا نعود إلى المتنبّي؟","ثلاث قراءات • المؤنس"],["عند أحمد أمين","نقرأ في شعره طموحًا","وثقةً بالنفس،","فنُعجَب بصاحبهما."],["في نفس القارئ","لعلّ ما يفتن القارئ","صفةٌ يتمنّاها لنفسه.","فهل نحبّ كلّ بيت لهذا؟"],["عند شكيب أرسلان","ربّما سمعنا حكمةً","فوجدنا فيها ما نشعر به","وعجزنا عن قوله."],["لنجرّب القراءة","في مرثيّة الجدّة،","ماذا تتوقّع أن تسمع","بعد حكاية موتها؟"],["مفاجأة الخاتمة","يرتفع صوت الفخر.","لِمَ يفخر الشاعر هنا؟","سؤال يعيدنا إلى القصيدة."],["عند حسين الواد","حين يخالف البيت توقّعنا،","نعود نلتمس له تفسيرًا.","ويقرؤه جيلٌ آخر من جديد."],["للنقاش • ص ٢٤–٢٥","أيّ قراءة تفسّر تعلّقك","ببيت تتذكّره اليوم؟","أسمعنا البيت وعلّل اختيارك."]],"m1-28":[["من الأدب الأندلسي","مدينةٌ ومجالس كثيرة","إلى أين يحمل الشاعر شعره؟","المؤنس • الفصل الأوّل"],["من الولاة إلى الأمويين","اختار عبد الرحمن الداخل","قرطبة عاصمةً، وازدهرت","في عهد عبد الرحمن الثالث."],["عصر الطوائف","انقسمت البلاد،","وتعدّدت الممالك،","منها غرناطة وإشبيلية."],["لمن يُنشد الشاعر؟","بتعدّد البلاطات،","قد يتنافس الأمراء","في استمالة المادحين.","احتمالٌ نستنبطه من تغيّر الحكم."],["بين المشرق والأندلس","حاكى الشعراء أهل المشرق،","وغنّوا للحب.","فأين نسمع التجديد؟"],["في الموشّح","قد يبقى الغزل،","ويتبدّل الإيقاع","وتتنوّع القوافي."],["وقلم الكاتب؟","في الرسائل عنايةٌ بالمعنى","وميلٌ إلى الإيجاز،","وسجعٌ يرد أحيانًا."],["للنقاش • ص ٢٨–٣١","كيف تسمع صلةً بالمشرق،","ثم تميّز صوت الأندلس؟","اختر دليلًا من الشعر وآخر من النثر."]],"m1-32":[["ابن زيدون في الزهراء","حين يبتسم الروض","لِمَ تدمع عيون الزهر؟","«سلوتم وبقينا نحن عشّاقا»"],["قبل أن يصف المكان","يقول ابن زيدون «مشتاقًا».","بتلك العين يطلّ","على أفق الزهراء."],["رِقّة النسيم","يهبّ النسيم عليلًا،","فيخيّل إلى الشاعر","أنّه يشفق عليه."],["على صفحة الماء","يلمع الماء كالفضّة،","ويبدو الروض مبتسمًا.","فتعود ذكرى أيّام الوصل."],["ما اختلساه من الدهر","هنا مضت ساعات الأنس.","ما الذي يراه اليوم","حين ينظر إلى الزهر؟"],["عيونٌ ساهرة","تنقلب قطرات الندى دموعًا،","وكأنّ الزهر شاركه","أرَقَ الفراق."],["ثبات العهد","«سلوتم وبقينا نحن عشّاقا»","تأمّل ما بين «سلوتم» و«بقينا»."],["للنقاش • ص ٣٢–٣٣","ما الذي تمنّاه من النسيم","بعد أن رآه يُشفق عليه؟","استدلّ بموضعين من القصيدة."]],"m1-38":[["الطبيعة في شعر الأندلس","حديقةٌ تتكلّم","مَن علّم الزهر البكاء؟","المؤنس • الفصل الأوّل"],["حياةٌ بين الرياض","غرس أهل الأندلس الحدائق،","وعقدوا في ظلالها","مجالس الأُنس."],["ما تراه العين","مجرى ماءٍ بين الأشجار،","وضوءٌ على الزهر،","وقطرةٌ تكاد تسقط."],["تجربة في الوصف","على الزهرة قطرة ندى.","في عين الزهرة دمعة.","هل تغيّر المشهد؟"],["ما أضافه الخيال","منحنا الزهرة عينًا،","ثم حمّلنا قطرة الماء","حزن إنسان."],["في قصيدة ابن زيدون","يرى لدموع الزهر صلةً","بأرَقه وحنينه","إلى أيام الوصل."],["حين يمتزج الغزل بالوصف","هكذا يتسلّل الغزل","إلى وصف الروض،","وتحضر الغائبة في الزهر."],["للنقاش • ص ٣٨–٣٩","لو زال الشوق من القصيدة،","فأيّ مشهد يتغيّر معناه؟","اقرأ البيت وبيّن أثر لفظ واحد."]],"m1-42":[["أدب المقامات","مَن صاحب الحيلة؟","رجلٌ يحكي وآخر يكسب رزقه.","المؤنس • الفصل الأوّل"],["في مقامات الهمذاني","نتبع عيسى بن هشام،","نرى الناس بعينيه","ونسمع منه خبر المجلس."],["وجهٌ يتبدّل","يطلّ أبو الفتح الإسكندري","في هيئة، ثم يلقاه الراوي","في موضع آخر بهيئة جديدة."],["ما وراء البلاغة","يستميل الأسماع ببيانه،","ويمدّ الناس أيديهم","بشيءٍ من المال."],["الكُدْية","هنا يتّخذ البطل من فصاحته","وسيلةً لاستجداء العطاء.","فماذا صنع الراوي؟"],["عينُ الحكاية","الراوي يختار متى نعرف","مَن يقف في وسط المجلس.","وقد نُخدع معه لحظةً."],["وما الذي غاب؟","قد يأسرنا جرس السجع،","ثم ينفضّ المجلس","ونكاد نجهل خفايا البطل."],["للنقاش • ص ٤٢–٤٥","ماذا تكشف حيلة واحدة","عن حياة أهل ذلك العصر؟","وأين يقف دليلنا؟","اختبر رأيك بخاتمة مقامة قرأتها."]],"m1-47":[["المقامة القريضيّة","آخرُ مَن تكلّم","كيف استأثر بالمجلس؟","جرجان • حكاية عيسى بن هشام"],["على طرف المجلس","ينصت شابّ إلى حديث القوم.","يقول الراوي عنه","«كأنّه يفهم»."],["دارت المناظرة","يعرض الشاب أن يجيب.","فأيهما أشعر،","جرير أم الفرزدق؟"],["هو نفسه الذي صمت","يرى في نسيب جرير رِقّةً،","وفي فخر الفرزدق جزالةً.","اختلف الغرض فاختلف الحكم."],["والآن دور الشاب","يسألونه عن شعره وخبره،","فيجمعهما في رَجَزٍ","يشكو فيه تقلّب حاله."],["حين رقّت القلوب","يذكر عجوزًا في شعره،","فيمنحه القوم من مالهم.","وينصرف."],["حين تَبِعَه عيسى","تعرّف عيسى أبا الفتح.","وسأله عن عجوزٍ","لم يعهدها في قصّته.","«فأيُّ عجوزٍ لك…؟»"],["للنقاش • ص ٤٧–٤٨","بعد انكشاف الحيلة،","كيف تقرأ صمت الشابّ","في أوّل الحكاية؟","اربط تفصيلًا من البدء بآخر من الختام."]],"m1-55":[["المقامة الصحاريّة","ابتسامة في صحار","لماذا فرح هلال ثم احتار؟","المؤنس • الفصل الأوّل"],["من الطريق إلى المجلس","يدخل هلال بن إياس صحار،","ويلمح جمعًا من الناس","في وسطه شيخ يتكلّم."],["لِمَن يتكلّم الشيخ؟","يوجّه إلى ابنه وصايا،","والقوم يسمعون","ما يقوله في نثر مسجوع."],["التفاتة إلى الجمع","يخاطب الحاضرين،","ويشكو في شعره عُسرًا","أعقب يُسرًا."],["أوّل من أعطى","يمنحه هلال شيئًا من ماله،","ويتبعه الناس.","ثم يبتسم الشيخ."],["صاحبٌ قديم","يُطيل هلال النظر إليه.","إنّه أبو الهيثم!","ويسرّه أن يجتمعا من جديد."],["وقت القيلولة","يتظاهر الشيخ بالنوم.","يغفو هلال وحين يصحو","لا يجد صاحبه."],["للنقاش • ص ٥٥–٥٧","متى تغيّرت ثقتك بالشيخ؟","وهل سبقك هلال إلى الريبة؟","علّل رأيك بفعلين من الحكاية."]],"m1-63":[["السرد في المقامة","هل نصدّق كلّ حكاية","تبدأ بلفظة «حدّثنا»؟","المؤنس • الفصل الأوّل"],["خبرٌ له صاحب","يقول الراوي «حكى»","ثم يذكر مَن حكى له،","فيعرف السامع مصدر الخبر."],["من أين جاءت الصيغة؟","أخذ كتّاب المقامات","صيغ الإسناد من رواية","الحديث وتدوين الأخبار."],["حين تدخل عالم الخيال","تنسب المقامة الحكاية","إلى راوٍ مسمًّى،","فتبدو كأنّها وقعت."],["بين الأثر والبرهان","يشعر السامع أنّه في المجلس.","فهل يكفي هذا الشعور","لإثبات ما جرى فيه؟"],["سؤال عبد الملك مرتاض","عاشت المقامة زمنًا طويلًا.","فكم تغيّر بناؤها","على امتداد ذلك الزمن؟"],["البطل يبدّل ثيابه","يتكرّر البطل والراوي،","ويستوقفنا جمال اللفظ.","ماذا بقي خارج الضوء؟"],["للنقاش • ص ٦٣–٦٤","هل حجبت براعة اللغة","حياة الناس في المقامة؟","ناقش رأي مرتاض بمشهد قرأته."]],"m1-65":[["في مقامات البرواني","مجلسٌ أم حكاية؟","كيف اتّسعت كلمة «مقامة»؟","المؤنس • الفصل الأوّل"],["مَن ملأ المكان؟","هذا موضع يجتمع فيه الناس.","تدلّ المقامة على المجلس،","وقد يُراد بها أهله."],["وماذا سمع الحاضرون؟","ينتقل الاسم إلى ما يُلقى","على الجماعة من كلام.","ثم نقرأ «مقامة» فنًا أدبيًّا."],["متى نشأ الفنّ؟","اختلف الدارسون في بداياته.","وعند الهمذاني استقرّ","له بناء فنّيّ."],["في حكاية البرواني","يصل هلال بن إياس إلى صحار.","عرفنا المدينة،","فأين تدور الحكاية؟"],["داخل الإطار","من شوارعها إلى مجلس الشيخ،","ومن الجمع إلى صوت واحد.","يضيق المكان شيئًا فشيئًا."],["راوٍ يتنقّل وبطل يتلوّن","بخطى هلال نكتشف المدينة،","وبحيلة أبي الهيثم","نُعيد فهم ما رأيناه."],["للنقاش • ص ٦٥–٦٧","كيف يتغيّر خطاب الشيخ","لو خلا المجلس من الناس؟","استعن بموضعين من الصحاريّة."]],"m1-72":[["روافد الفكر الإسلاميّ","سيلٌ عظيمٌ في الوادي","من أين جاء ماؤه؟","صورة عند أنيس المقدسي"],["روافدُ المعرفة","تجتمع مياهٌ قليلةٌ في وادٍ،","فيقوى سيلُه، كما تلتقي","معارفُ أممٍ شتّى."],["من اليونانيّة","نُقلت إلى العربيّة مؤلّفات","في الطبّ والرياضيّات والفلك.","ماذا بعد الترجمة؟"],["ما يفعله القارئ بالكتاب","درس العلماء ما نُقل،","وشرحوا مسائله،","ثم ألّفوا في تلك العلوم."],["من الفارسيّة","يبرز اسم ابن المقفّع","بين من نقلوا عن الفارسيّة.","هنا نعرف اسم المترجم."],["وما طريق الرافد الهنديّ؟","يذكر الكاتب نقل الكتب","والاتصال بالتجارة،","ويحتمل وساطة اليونان."],["على رصيف الميناء","قد تكشف سفينة طريقًا","للاتّصال بين بلدين.","فهل تنفي سائر الطرق؟"],["للنقاش • ص ٧٢–٧٥","أين ينتهي نقل المعرفة","ويبدأ إغناؤها؟","استدلّ بفعلين وردا في النصّ."]],"m1-76":[["من سورة فاطر","من النظر إلى العمل","كيف تترك المعرفة أثرًا؟","تأمّل في معاني الآيات ٢٧–٣٨"],["ألوانٌ في الأرض","تدعونا الآيات إلى النظر","في اختلاف ألوان الثمار","والجبال والأحياء."],["مَن صاحب الخشية؟","في الآية الثامنة والعشرين","تقدّم المفعول به،","وتأخّر الفاعل."],["ما تكشفه الحركة","نُصب لفظ الجلالة،","ورُفع لفظ العلماء.","فما صلة العلم بالخشية؟"],["من التلاوة إلى البذل","يتلون الكتاب ويُقيمون الصلاة،","ويُنفقون ممّا رُزِقُوا","في الخفاء وعلى مرأى الناس."],["وارثو الكتاب","يتفاوتون في العمل،","فمنهم مَن يظلم نفسه،","ومقتصد ومبادر إلى الخير.","راجع معنى الآية ٣٢."],["مقابلةٌ بين مصيرين","يحمد أهل الجنّة ربّهم","على زوال الحزن، ويتمنّى","أهل النار الرجوع ليعملوا صالحًا."],["للنقاش • ص ٧٦–٧٧","كيف يتّصل النظر في الخلق","بمسؤوليّة الإنسان عن عمله؟","استدلّ بمعنيين من الآيات."]],"m1-81":[["الشكّ واليقين","خبرٌ يتبدّل","متى يتوقّف الجاحظ عن الحكم؟","المؤنس • الفصل الأوّل"],["رواية عجيبة","قيل إنّ الأُرْوِيّة تلد","مع صغيرها أفعى.","والأُرْوِيّة من ضأن الجبل.","خبرٌ ينقله الجاحظ ليفحصه."],["ورواية تخالفها","نسب آخرون ذلك","إلى أنثى النمر.","فبأيّ الروايتين نأخذ؟"],["موقف الجاحظ","يتوقّف عن الجزم،","ويميل إلى إنكار الخبر.","ما الفرق بين الميل واليقين؟"],["حوارٌ في مجلس","يفتخر أبو الجهم بيقينه،","ويفتخر المكّيّ بشكّه.","أيّهما أحقّ بالفخر؟"],["للشكّ موضعه","إذا اختلف الرواة،","فاسأل عمّا رآه كلٌّ منهم،","وما سمعه من غيره."],["ولليقين موضعه","إذا قامت الحجّة،","فما الذي يضيفه الإصرار","على الشكّ بعد ذلك؟"],["للنقاش • ص ٨١–٨٢","ما الذي يمنعك من الجزم","بصحّة الخبر أو بطلانه؟","وازن بين الروايتين واقترح دليلًا."]],"m1-86":[["المنحى العقلي عند الجاحظ","تلميذٌ يعترض","هل يمنع الإعجابُ النقدَ؟","المؤنس • الفصل الأوّل"],["مَن تعلّم منهم؟","أفاد الجاحظ من أرسطو","ومن أستاذه النظّام،","وناقش آراءهما."],["أمانة الناقد","يفهم رأي صاحبه،","ويعرضه على وجهه،","ثم يبيّن أين يعترض."],["إذا تعارض رأيان","نضع الحجّتين أمامنا.","أيّهما تشهد له الملاحظة؟","وما الذي بقي دون دليل؟"],["لِنجرّب الاستقراء","رأيتُ طائرًا يعود إلى عُشّه","مع الفجر.","أهكذا تفعل الطيور كلّها؟","مثالٌ للتأمّل"],["في الفجر التالي","أراقب أعشاشًا أخرى،","وأكرّر الملاحظة","في أوقات مختلفة."],["من الجزئيّ إلى العامّ","كلّما اتّسع الحكم،","ازددنا حاجةً إلى فحص","ما نُعمِّم عليه."],["للنقاش • ص ٨٦–٨٨","هل من حقّ القارئ أن يختبر","آراء الجاحظ بطريقته نفسها؟","صف كيف تفعل ذلك بمثال من النصّ."]],"m1-89":[["الشريعة والعقل","من المعلوم إلى المجهول","كيف بنى ابن رشد حجّته؟","المؤنس • الفصل الأوّل"],["بداية النظر","ينطلق من دعوة الشرع","إلى تأمّل الموجودات.","فماذا يعني الاعتبار؟"],["مثالٌ على القياس","كلّ مربّع رباعيّ الأضلاع،","وهذه البلاطة مربّعة.","فما الذي نعرفه الآن؟"],["خطوة بين حكمين","للبلاطة أربعة أضلاع.","من أمرين معلومين","استخرجنا نتيجةً تلزم عنهما."],["أداةٌ لها شروط","يرى ابن رشد أنّ النظر","يقتضي معرفة أنواع البراهين","وشروطها."],["هل نبدأ من جديد؟","يستعين الصانع بأداةٍ","صنعها غيره إذا صلحت لغرضه.","فكيف نقرأ كتب السابقين؟"],["قبل أن نأخذ برأيهم","نفحص ما بلغوه من نظر،","ونقدّر موافقته للحقّ","على ضوء الدليل."],["للنقاش • ص ٨٩–٩٠","أيّ جزء من مثال الصانع","يفسّر موقف ابن رشد","من عمل السابقين؟","اربطه بعبارة من النصّ."]],"m1-91":[["فصل «عقل» في المعجم","شاهدٌ في موضعين","هل نبحث عن لفظ أم معنى؟","المعجم المفهرس لمعاني القرآن الكريم"],["لنبدأ من المعنى","نبحث عن صلة العقل بالسمع.","أيّ عنوان فرعيّ","يقرّبنا من غايتنا؟"],["في العمود الأيسر","نفتح الصفحة ٩٢،","ونقصد «العقل والسمع»،","ثم نتتبّع الإحالات."],["علامتان للوصول","اسم السورة ورقم الآية.","من شواهد هذا الباب","الآية السابعة من البقرة."],["لنتتبّع الرقم نفسه","تأمّل العمود الأيمن","تحت عنوان «العقل والبصر».","أيّ إحالة عادت؟"],["مدخلان إلى شاهد واحد","تحت العنوانين إحالةٌ","إلى البقرة، الآية السابعة.","ما الذي يجمعهما؟"],["من الفهرس إلى السياق","نقرأ الآية في موضعها،","وننظر في صلتها بكلّ عنوان","قبل أن نفسّر التكرار."],["للنقاش • ص ٩١–٩٢","أيّ معنى نُغفله لو وقفنا","عند أوّل إحالة وجدناها؟","فسّر بالرجوع إلى سياق الآية."]],"m1-100":[["في غرور المطامع","ماذا يبقى لمن جمع؟","أبو العتاهية يحاسب نفسه.","المؤنس • الفصل الأوّل"],["في العصر العبّاسي","تجاور الترف والحرمان،","وعلا في شعر الزهد","صوتٌ يسائل الرغبة في المال."],["عتاب النفس","«حتّى متى يستفزّني الطمع؟»","لِمَ أطلب المزيد","وفيما يكفيني مُتّسع؟"],["مرارة التجربة","يلهج بمرارة نبتتين،","الصّاب والسَّلَع،","ليقرّب مرارة ما لقيه."],["رحل من جمعوا","تأمّل مَن خلّفوا الثروة.","أيُّ شيء منها صحبهم","إلى قبورهم؟"],["«غدًا» ثمّ «غدًا»","يتكرّر الوعد بالحساب،","ونرى مَن بذر حبًّا","يحصد ما زرع."],["من الفرد إلى الجماعة","بدأ الشاعر يسائل نفسه،","وها هو يرى حبّ الدنيا","يُفرّق شمل الناس."],["للنقاش • ص ١٠٠–١٠١","أيّ حصادٍ يمكن أن تجنيه","جماعة يملؤها الطمع؟","صِل صورة الزرع بخاتمة القصيدة."]],"m1-104":[["بين شاعرين زاهدين","بعد أن انفضّ المجلس","كيف يبدو الندم في الشعر؟","أبو نواس وأبو العتاهية"],["في قراءة مصطفى الشكعة","قد يدفع الإفراط في اللذّة","صاحبه إلى النفور منها،","فتلوح له فكرة الزهد."],["عند أبي نواس","في أيّام لهوه كان يندم،","ثم يعود إلى ما كان فيه.","فماذا تغيّر في آخر عمره؟"],["في آخر شعره","«يا ربِّ إن عظُمت ذنوبي","كثرةً، فلقد علمتُ","بأنّ عفوك أعظمُ»"],["من الاعتراف إلى الرجاء","أقرّ بعِظَم الذنب،","ثم تعلّق بالعفو.","قارن «عظُمت» و«أعظم»."],["عند أبي العتاهية","«تصبَّرْ عن الدنيا»","أين يقف القارئ","حين يسمع هذا الأمر؟"],["المخاطَب يتغيّر","نسمع شاعرًا يناجي ربّه،","ثم نسمع آخر يطلب منّا","أن ندرّب النفس على الصبر."],["للنقاش • ص ١٠٤–١٠٦","أيّ الصوتين أقرب إليك،","المناجاة أم الموعظة؟","استدلّ بصيغة لغويّة من كلّ شاهد."]],"m1-107":[["الصنعة عند أبي العتاهية","خريطةٌ للعقول","كيف نرسم ما لا نراه؟","المؤنس • الفصل الأوّل"],["كلمات من كلّ يوم","بابٌ يُغلَق، وبابٌ يُفتَح.","يكرّر الشاعر اللفظ","فتتجدّد أمامنا مداخل الدنيا."],["والآن تأمّل الطريق","سهلٌ منبسط إلى جوار أرض","وعرةٍ تصعب على الماشي.","ما صلة هذا باختلاف العقول؟"],["«من العقول سهول»","تمنحنا تضاريس الأرض","صورةً نقيس بها التفاوت","بين عقول الناس."],["صديقان تغيّر ما بينهما","«قد كان وجهي لديك معرفةً»","فماذا صار اليوم؟"],["من لغة النحو","يقابل المعرفة بالنكرة،","فيصوّر كيف غدا المألوف","غريبًا في عين صاحبه."],["من أين جاءت الدهشة؟","نعرف السهل والوعر،","ونعرف مصطلحَي النحو.","والشاعر يغيّر موضعهما."],["للنقاش • ص ١٠٧–١٠٨","لو قال إنّ العقول تختلف،","فماذا يضيع من الصورة؟","استشهد بلفظين من البيت."]],"m1-115":[["خراب القيروان","هل تُرثى مدينة؟","الحُصْريّ يسأل عن أحبّته.","المؤنس • الفصل الأوّل"],["ما الذي يُحيي الوطن؟","تطيب الحياة باجتماع الأحبّة.","وحين يتفرّقون،","بأيّ معنى يموت الحيّ؟"],["بين «عسى» و«هيهات»","يرجو قُرب الديار،","ثم يستبعد اللقاء.","يتنازعه الصوتان في بيت واحد."],["ما لا يقطعه البحر","يفصل البحر بين الأجساد،","وتتزاور الأرواح","حين يحلّ المنام."],["وحين يصحو؟","يضيق به العالم الواسع.","أين يجد خبرًا من بلده؟"],["على الشاطئ","«وأسألُ السُّفنَ عن أخبارها»","يرجو رسالة حبّ،","ويعود محمّلًا باللوعة."],["من السؤال إلى الدعاء","يدعو للقيروان بالغيث،","ويشبّه انهماره","بدمع المشتاق."],["للنقاش • ص ١١٥–١١٦","أين تسمع لوعة الفقد،","وأين ترى مناقب المدينة؟","اجمع شاهدًا للندب وآخر للتأبين."]],"m1-120":[["الغريب • أبو حيّان التوحيدي","غريبٌ بين أهله","كم يبعد الغريب عن وطنه؟","المؤنس • الفصل الأوّل"],["قد ينتهي السفر","يعود المسافر إلى داره،","ويجلس بين الناس.","فهل تزول الوحشة؟"],["«إن نطق»","يتقطّع حديثه من الحزن.","لعلّ الصمت يريحه","من عناء الكلام."],["«وإن سكت»","تستبدّ به الحيرة.","سدّ الكاتب عليه المخرجين","بتكرار الشرط."],["أمنيةٌ واحدة","يتمنّى إنسانًا","يُفضي إليه بما في نفسه،","ويألف النظر إليه."],["الحاضر الغائب","«إن حضر كان غائبًا»","أيّ حضور نراه بأعيننا؟","وأيّ غياب نحسّه؟"],["يتغيّر صوت الكاتب","«يا رحمتا للغريب»","كان يصف لنا محنته،","وها نحن نسمع شفقته عليه."],["للنقاش • ص ١٢٠–١٢١","أيّ عبارة تصف غربةً","لا ينهيها الرجوع إلى الدار؟","اشرح كيف بُنيت المفارقة فيها."]],"m1-122":[["غرناطة • نزار قبّاني","مدينتان في عينين","أين رأى الشاعر دمشق؟","المؤنس • الفصل الأوّل"],["لقاءٌ بلا موعد","عند مدخل الحمراء","يسأل دليلتَه عن موطنها،","فتخبره أنّها وُلدت بغرناطة."],["ما تراه الذاكرة","يلمح في وجهها ملامح دمشق،","فيعود إلى البيت القديم","وبركته والياسمينة."],["اتّسعت دائرة الذكرى","من بيت الطفولة","إلى راية بني أميّة.","تتداخل سيرته وتاريخ المكان."],["طفلٌ يحمل التاريخ","يمشي خلفها بدهشة طفل،","ويمشي وراءه التاريخ","بثقل الخسارة."],["عند جدران القصر","تقول الدليلة «أمجادي».","فيردّد في نفسه «أمجادها»!","ماذا فعل تغيّر الضمير؟"],["ما لم يقله عند الوداع","يصمت عن اعتراضه،","ويستحضر طارق بن زياد","في لحظة الوداع."],["للنقاش • ص ١٢٢","أيّ غرناطة روتها الدليلة؟","وأيّها صنعتها ذاكرة الشاعر؟","استدلّ بصورة وضمير."]],"m1-124":[["المرأة والمجتمع","من عماد البيت إلى المجتمع","كيف بنى علال الفاسي حجّته؟","المؤنس • الفصل الأوّل"],["«المرأة عماد الأسرة»","ما الذي يحمله العماد؟","ابدأ من صورة البناء،","ثم انظر إلى حال الأسرة."],["من الأسرة إلى المجتمع","إذا كان صلاح المجتمع","يتّصل بصلاح الأُسَر،","فكيف نغفل وضع المرأة؟"],["عادةٌ طال بها الزمن","يرى الكاتب أنّ من الناس","مَن يحسب أثر التقاليد","صفةً ثابتةً في المرأة."],["لنختبر الفكرة بمثال","أُتيح لامرأة أن تدرس","تصميم المباني.","أتكفيها الشهادة لتشارك؟"],["من الحقّ إلى الممارسة","يتطلّب العمل إعدادًا،","ويتطلّب أيضًا أن يُفسح","لصاحبة الكفاءة مجالٌ للعمل."],["مَن يغيّر نظرته؟","يحمّل الكاتب الرجال أيضًا","مسؤوليّة مراجعة العادات","التي تعوق المشاركة."],["للنقاش • ص ١٢٤–١٢٥","هل يثبت إعداد المهندسة","أنّ باب العمل مفتوح؟","أسند جوابك إلى شرطين من النصّ."]],"m1-126":[["إسماعيل والمجتمع","ليلة عودة الطبيب","لماذا انتهى اللقاء بصدام؟","من «قنديل أمّ هاشم» ليحيى حقّي"],["أوّل ما استوقفه","عاد إسماعيل طبيبَ عيون،","فوجد فاطمة معصوبة العينين.","ماذا حدث لها؟"],["ما في الزجاجة؟","يرى أمّه تُقطّر سائلًا","في عيني فاطمة،","فيسأل عمّا في الزجاجة."],["لحظة الصدمة","تقول إنّه زيت القنديل،","وإنّها تفعل ذلك كلّ مساء.","يفزع إسماعيل."],["أمام أهله","تطمئنّ الأمّ إلى عادتِها،","ويواجهها ابنها باتّهام قاسٍ.","ويخيّم الصمت على الدار."],["حين انقطع الحوار","ينتزع الزجاجة،","ويرميها من النافذة،","ثم يخرج غاضبًا."],["عند القنديل","يهوي بعصا أبيه على القنديل،","ثم يكرّر «أنا»","ولا يُتمّ جملتَه."],["للنقاش • ص ١٢٦–١٢٨","في أيّ لحظة خسر إسماعيل","فرصة إقناع أهله؟","استدلّ بفعلٍ واقترح بدايةً للحوار."]],"m1-129":[["صناعة المستقبل","مَن يحرّك النَّوْل؟","ومتى يبدأ الغد؟","مع صالح الفهدي"],["الخيط الأوّل","يردّ الكاتب ما نصير إليه","إلى ما نفعله الآن،","وإلى ما نتركه دون عمل."],["«قبّعة الأمل»","يتخيّل المستقبل شبحًا","نساعده بأيدينا على التخفّي.","متى يخدعنا الأمل؟"],["أمام قطعة نسيج","قد أتمنّى أن أملك مثلها،","وقد أسأل عن الطريق","إلى صنعها بنفسي."],["درسٌ في الغزل والنسيج","يتعلّم المرء كيف يغزل","القطن والصوف،","لينسج ما يشاء."],["في عُمان","تهيّئ الدولة فرص التعلّم","وتوفّر الوسائل،","فماذا يفعل صاحب الطموح؟"],["لحظة المبادرة","يتعلّم الصنعة ويجرّبها.","تلك أوّل حركة للنَّوْل،","وأمامنا نسيجٌ لم يكتمل."],["للنقاش • ص ١٢٩–١٣١","كيف نفرّق بين الأمل","الذي يُخفي الغد، والأمل","الذي يدفع إلى العمل؟","استعن بصورتين من المقال."]],"m1-132":[["الموسيقى التقليديّة في عُمان","عُمرُ الأغنية","هل نعرف متى بدأ هذا الفنّ؟","سؤالٌ يطرحه عصام الملّاح"],["من تاريخ البحر","عرف العُمانيّون الإبحار","منذ زمن بعيد.","فهل نُؤرّخ اللحن بعمر السفينة؟"],["ابحث عن المناسبة","قد يُسمَع الغناء","والبحّارة في عملهم،","وقد يعلو حين يعودون."],["المديمة","فنٌّ من تراث رجال البحر،","يُعبّر عن تقديرهم للبحر","وإجلالهم له."],["يوم العودة","بعد شهور الإبحار،","تقترب السفن من الساحل","وتخرج القرية للقاء العائدين."],["الشُّبانية","يجتمع الغناء والرقص","ترحيبًا بالبحّارة.","أيُّ حركة تصف فرح اللقاء؟"],["الرَّزحة","في صفوف الرزحة","تبرز مهارة حمل السيف.","تغيّرت المناسبة والحركة."],["للنقاش • ص ١٣٢–١٣٥","أيّ دليل يكشف وظيفة الفنّ؟","وماذا نحتاج لتقدير عُمره؟","اختر فنًّا واحدًا وفسّر الفرق."]],"m1-138":[["منهجيّة التعبير","جسرٌ وثلاث طُرُق للكتابة","بأيّ كلمة نبدأ التخطيط؟","مشهدٌ للتجربة"],["يوم افتتاح الجسر","عبَر الناس الوادي","في دقائق بعد أن كانوا","يدورون حوله."],["لو طُلب منك أن تَسرد","ابدأ من الطريق القديم،","ثم احكِ لحظة العبور","وما حدث بعدها."],["ولو طُلب منك أن تناقش","هل خفّف الجسر مشقّة السير؟","قارن المسافتين","وانظر مَن استفاد منه."],["وماذا لو وصفت؟","تتبّع بعينك امتداد الجسر،","ثم انزل إلى ظلّه في الوادي.","يقودك المكان هذه المرّة."],["عند التحرير","مهّد للقضيّة،","وأَفرِد لكلّ فكرة فقرةً","تقود إلى ما يليها."],["في الخاتمة","اجمع النتيجة في كلمات،","ثم اسأل مثلًا عن الطريق","الذي ما زال طويلًا."],["للنقاش • ص ١٣٨–١٤٢","أيّ جملة تصلح لبداية السرد","وتحتاج إلى تعديل في الوصف؟","اقترح صياغتين وعلّل الفرق."]],"m1-143":[["التلخيص الأوّل","ربعُ الكلمات","ماذا يجب أن يبقى؟","المؤنس • الفصل الأوّل"],["قبل أن تحذف","اقرأ النصّ كلّه،","وعرّف بنوعه وفكرته،","وقدّر حجمه."],["لو كان النصّ مئة كلمة","في هذا التدريب نطلب رُبعه.","فما الذي يستحقّ مكانًا","بين خمسٍ وعشرين كلمة؟"],["تطبيقٌ على المتنبّي","تتبّع كيف تمثّل الشاعر","خصائص العربيّة،","ثم كيف أضاف إليها."],["قائمةٌ طويلة","ذاكرة وخيال ولغة وطبع…","هل يلزم أن تنقل كلّ لفظ؟","ابحث عن كلمةٍ تجمعها."],["بكلمة «مواهب»","تختصر القائمة،","وتترك مساحةً لبيان","ما أنجزه الشاعر بمواهبه."],["صياغةٌ مقترحة","استوعب المتنبّي تراث الشعر،","ووسّع بمواهبه","آفاق التعبير فيه.","هذه خلاصة الفكرة."],["للنقاش • ص ١٤٣–١٤٥","لو اكتفينا بفعل «استوعب»،","فأيّ جانب من رأي الكاتب","سنفقده؟","ارجع إلى العبارة التي تثبت ذلك."]],"m1-146":[["تلخيص «المرأة والمجتمع»","ثلاث كلمات في الهامش","هل تكفي لنقل حجّة الكاتب؟","تطبيقٌ على نصّ علّال الفاسي"],["مفاتيح المقال","المرأة، الأسرة، المجتمع.","عرفنا ما يدور حوله النصّ.","فماذا يقول الكاتب؟"],["لنبحث عن الرابطة","تنهض الأسرة بالمرأة،","وإصلاح الأسرة ينعكس","على المجتمع."],["ما الذي يمكن حذفه؟","نختصر تفصيل صورة البناء،","ونُبقي العلاقة بين العماد","وما يستند إليه."],["صياغةٌ مقترحة","يرى الفاسي أنّ إنصاف المرأة","شرط لصلاح المجتمع،","وذلك لدورها في الأسرة."],["وماذا بقي من المقال؟","تؤثّر العادات في نظرة الناس","إلى المرأة.","فبمَ يقترح الكاتب مواجهتها؟"],["راجع موقف الكاتب","هل أبقيتَ على ضرورة الإعداد","وإتاحة فرص العمل؟","هل أضفت رأيًا من عندك؟"],["للنقاش • ص ١٤٦–١٤٩","أيّ عبارة يمكنك حذفها","دون أن تضيع عِلّة الحكم؟","اقرأ ما تبقّى من الفقرة وبرّر حذفك."]],"m1-150":[["التحقيق الصحفي","ماذا يفعل الشباب بعد الدرس؟","لدينا صورة، فهل تكفي؟","مشهدٌ متخيَّل للتدريب"],["على سطح النادي","وقف بعض الشبّان حول مِقراب.","هل نستنتج من هذا المشهد","أنّ الفلك هواية الحيّ؟"],["لنضبط السؤال","كيف يقضي شباب هذا الحيّ","ساعتين من وقت فراغهم","في نهاية الأسبوع؟"],["خارج إطار الصورة","نستأذن من نحاورهم،","ونسأل روّاد النادي","ومَن يقضون وقتهم خارجه."],["في دفتر المحقّق","ما الذي شاهدناه بأنفسنا؟","ماذا قال لنا المشاركون؟","نفحص الأخبار ثم نصنّفها."],["مدخلٌ ممكن","قد نفتتح التحقيق","بقصة راصدٍ على السطح","إذا تحقّقنا من تفاصيلها."],["من العرض إلى الخاتمة","نجمع الأنشطة المتشابهة،","ونعرض أوجه الاختلاف،","ونقصر النتيجة على مَن سألنا."],["للنقاش • ص ١٥٠–١٥٢","هل يصلح «حيٌّ يَهوى الفلك»","عنوانًا لهذا التحقيق؟","ناقش الدليل واقترح عنوانًا أدقّ."]],"m1-153":[["فنّ الإلقاء","صوتان ووقفة","متى يسمع الجمهورُ الصمت؟","مشهدٌ من حوار ليلى وقيس"],["قبل أن نرفع أصواتنا","نقرأ الحوار لنعرف","موضع السؤال ومَن يجيب،","ثم نتدرّب على مخارج الحروف."],["لحظةٌ للتنفّس","نختار موضع الوقف","بعد اكتمال المعنى،","ونجرّب طول النَّفَس."],["في دور ليلى","ترى الدمع على خدّي قيس،","فتسأله عن عينيه.","جرّب نبرة الدهشة."],["بين الصوتين","تفرغ ليلى من سؤالها،","ويصمت القارئان لحظةً.","من سيتكلّم الآن؟"],["في دور قيس","يذكر سُقْمَ ليلى وذُبولها.","كيف يتغيّر صوتك","وأنت تردّ على السؤال؟"],["من مقاعد الجمهور","أعيدوا الحوار مرّتين.","دعوا الإشارة ترافق الصوت","في إحداهما."],["للنقاش • ص ١٥٧–١٥٨","متى أدركتم أنّ الدور تبدّل؟","وما الذي أضافته الإشارة؟","استدلّوا بموضعٍ سمعتموه."]],"m1-159":[["تحليل فقرة في الزهد","رضيَ بما عنده","فهل نعرف كيف عاش؟","فقرةٌ لأنيس المقدسي"],["كلمةٌ تحتاج إلى شرح","ترد القناعة بمعنيين.","تضبط شَرَه الإنسان،","وقد تُتّخذ عذرًا لترك العمل."],["العنوان يكشف الفرق","«القناعة بين كبح الطمع","وتعطيل السعي»","ماذا نضيف بعد العنوان؟"],["مثالٌ من حياة صانع","يُتقن الخزّاف صنع جرّته،","ثم يرضى بما يكفيه","من ربحها."],["ولو قال إنّه قانعٌ","وهو يترك الطين مع قدرته","على العمل وحاجة الناس إليه؟","هل بقي معنى الرضا واحدًا؟"],["بأيّ شيء رضي؟","في الحال الأولى ضبط رغبته،","وفي الثانية اتّخذ الرضا","ذريعةً إلى القعود."],["شاهدٌ يوسّع الفكرة","يسأل أبو العتاهية","«أليس لي بالكفاف متّسع؟»","بأيّ المعنيين يتّصل هذا السؤال؟"],["للنقاش • ص ١٥٩–١٦٠","كيف تستدلّ على القناعة","دون أن تحكم من قلّة المال؟","صِل عبارةً من الفقرة بمثال من حياتك."]],"m1-161":[["تحليل نصّ أدبيّ","أعجبتني القصيدة… ثمّ ماذا؟","من الانطباع إلى الدليل.","تطبيقٌ على «غرناطة»"],["اقرأ قبل الأسئلة","اقرأ النصّ كاملًا،","ثم عُد إليه وابحث","عمّا يربط مشاهده."],["خذ من القصيدة صورة","يلقى الشاعر دليلتَه","عند الحمراء، ثم تلوح له","دمشق ودار الطفولة."],["في مدخل المقال","عرّف بقصيدة «غرناطة»","لنزار قبّاني واسأل كيف","يحضر الماضي في لحظة لقاء."],["في فقرة التحليل","في ذكرى منزله القديم","تظهر الياسمينة،","فتلتقي المدينتان في ذاكرته."],["من صورة إلى رمز","عند الوداع يذكر طارقًا.","يُدخل الاسم تاريخ الأندلس","في لحظة شخصيّة."],["حين تكتب الخاتمة","اجمع ما كشفته الشواهد،","ثم راجع فقراتك.","هل فسّرتَ أثر كلّ صورة؟"],["للنقاش • ص ١٦٤–١٦٧","لو غاب الاسم الأخير،","ماذا يخسر مشهد الوداع؟","صوغوا فقرةً تبدأ من شاهد."]],"f1-14":[["أسلوب التعجّب","دهشة الزارع","كيف ردّت الأرضُ الهديّة؟"],["بعد المطر","أودع الزارعُ الأرضَ","حفنةَ قمحٍ، وانتظر."],["أوّل الخُضرة","ما أَجْمَلَ الأَرْضَ!","أين ظهر النصب؟"],["دهشة بصيغة أخرى","أَجْمِلْ بِالأَرْضِ!","تغيّر البناء وبقي الإعجاب."],["حين بهره اللون","ما أَشَدَّ خُضْرَةَ الحَقْلِ!","لِلَّونِ هنا صفةٌ هي أَخْضَرُ."],["يوم الحصاد","حفنةٌ عند البذر،","وسلالٌ عند الحصاد!"],["على لسان الزارع","لِلَّهِ دَرُّ هذه الأرضِ!","تعجّبٌ سماعيّ."],["سؤال للنقاش","ما الذي أدهش جبران","في تعاقب الفصول؟","اختر قرينةً وصُغْ دهشتك بطريقتين."]],"f1-23":[["الإغراء والتحذير","جدارٌ بين جارَين","هل يُصلحانه معًا؟"],["نصيحة امرأةٍ لجارَيْن","الرِّفْقَ الرِّفْقَ!","دفعتْهما إلى خُلُقٍ محمود."],["الاثنان مخاطَبان","تقدير الفعل المحذوف","اِلْزَما الرِّفْقَ.","حُذِف وجوبًا مع التكرار."],["مرّتان لغاية واحدة","الرِّفْقَ الأولى مفعولٌ به،","والثانية توكيدٌ لفظيّ.","كلاهما منصوب."],["بابان موصَدان","ثم حذّرتْهما من الخصام.","إيّاكُما والتَّقاطُعَ!"],["ممَّ خافت؟","اجتنِبا التَّقاطُعَ.","كشف الفعلُ المقدّر سببَ النصب."],["عاد الخبز يعبر الباب","ابتدأ أحدُهما بالسلام،","وجاء الجار بخبز التنّور."],["سؤال للنقاش","كيف تحذّر الجارَيْن","مستعملًا «مِن»؟","اضبط آخر «التقاطع» وعلّل."]],"f1-33":[["المدح والذمّ","ضيفٌ على الباب","أيُّ خُلُقٍ يمدحه الأب؟"],["في حكايتنا","نِعْمَ الخُلُقُ الكَرَمُ!","سمع الابنُ أباه ففتح الباب."],["موضع الثناء","الخُلُقُ فاعلُ «نِعْمَ».","والكَرَمُ هو المقصود بالمدح."],["لو رُدَّ الضيف","بِئْسَ الخُلُقُ البُخْلُ!","المخصوص بالذمّ هو البخل."],["في مجلس الضيافة","حَبَّذا الضِّيافَةُ!","حَبَّذا المُضِيفونَ!"],["ماذا بقي ثابتًا؟","«ذا» فاعلٌ في العبارتين.","بقي مفردًا مذكّرًا."],["احجب الصينيّة لحظةً","لا حَبَّذا البُخْلُ!","قلبت «لا» المدحَ ذمًّا."],["عُد إلى وصيّة الإسكندريّ","هل كان سيستحسن","ما فعله ابنُ حكايتنا؟","استدلّ من موقفه من الكرم."]],"f1-41":[["أسلوب الاختصاص","نحن صنعناها!","مَن تعني «نحن» في الميناء؟"],["صوتٌ من الورشة","نحنُ النَّجّارينَ","نَصْقُلُ الخَشَبَ.","عيّن المتكلّمُ جماعتَه."],["احذف اسم الجماعة","نحنُ نَصْقُلُ الخَشَبَ.","بقيت الجملة التي تُخبر عنّا."],["فعلٌ لا نذكره","أعني النَّجّارينَ.","نُصب المختصّ بالياء. لماذا؟"],["صوتٌ من وراء الشراع","نحنُ صانعاتِ الأشرعةِ","نَخيطُ القِماشَ.","بمَ تعرّف الاسم هنا؟"],["حركتان متشابهتان","صانعاتِ منصوبةٌ بالكسرة،","والأشرعةِ مضافٌ إليه مجرور."],["اجتمع الفريقان","نحنُ أهلَ الميناءِ","نَحْتَفي بالسفينةِ.","اتّسع معنى الضمير."],["سؤال للنقاش","كيف تخصّ اثنين من النجّارين","بالكلام عن عملهما؟","ابدأ بـ«نحن»، وعلّل علامة النصب."]],"f1-48":[["المزيد بحرف واحد","نَغَمٌ من الماضي","كيف عاد الشيخُ طفلًا؟","في الذاكرة بستانُ برتقال."],["في البستان","نَضِجَ البُرْتُقالُ.","أَنْضَجَتِ الشَّمْسُ البُرْتُقالَ.","ما الذي فعلته الهمزة؟"],["من تمهيد الدرس","فَرِحَ الابنُ.","فَرَّحَ الأبُ ابنَهُ.","ضعّفنا الراء فتعدّى الفعل."],["مع العصافير","شارَكَ الصبيُّ العصافيرَ","في الغناء.","الألف هنا للمشاركة."],["بين الأشجار","شَرَّقَ الصبيُّ ثم غَرَّبَ.","التضعيف هنا للاتّجاه."],["سبعون برتقالةً","واصَلَ الصبيُّ القَطْفَ.","الألف للمتابعة هذه المرّة."],["ذكرى تُرافق الشيخ","قَشَّرَ الصبيُّ البرتقالَ،","فجفَّ تحت الشمس.","التضعيف هنا لإزالة القشر."],["سؤال للنقاش","كيف اختلف أثر التضعيف","في «فَرَّحَ» و«قَشَّرَ»؟","قارن بين فعل الأب وفعل الصبيّ."]],"f1-53":[["المزيد بحرفين","أخوان في الحقل","أيَكفي الوزن لنعرف المعنى؟","لنتخيّلْ ما جرى عند القناة."],["تحت الظلّ","اِفْتَرَشَ الأصغرُ الأرضَ.","اتّخذ الأرضَ فراشًا."],["صخرةٌ تسدّ الماء","اِشْتَرَكَ الأخَوانِ في رفعِها.","جَمَعَ العملُ بينهما."],["على وزن «اِفْتَعَلَ»","اِفْتَرَشَ للاتّخاذ،","واشْتَرَكَ للمشاركة.","اختلف المعنى والوزن واحد."],["يدٌ تُعين يدًا","تَعاوَنَ الأخَوانِ.","«تَفاعَلَ» للمشاركة هنا."],["شيئًا فشيئًا","تَزايَدَ الماءُ في القناةِ.","هنا أفاد الوزنُ التدرّج."],["بعد أيّام","اِخْضَرَّ العُشْبُ.","اشتدّ لونُه.","همزة الوصل وتكرير الراء."],["سؤال للنقاش","أيُّ فعلين جمعهما المعنى","واختلف وزناهما؟","استدلّ بما صنعه الأخوان معًا."]],"f1-57":[["المزيد بثلاثة أحرف","الماءُ للجميع","لماذا جفّ حقل الأرنب؟"],["في حقل جاره","اِخْضَوْضَرَ العشبُ هناك.","ما أشدَّ خُضرتَه!","تأمّلِ الواو بين الضادين."],["حُوِّلَ الماءُ عن حقل الأرنب","اِسْتَحْجَرَ الطينُ.","صار من اليُبس كالحجر.","اِسْتَفْعَلَ للتحوّل."],["إلى الأسد","أَسْتَشيرُ الأسدَ في أمري.","أراد الأرنبُ أن يطلب رأيًا."],["أعِدِ الفعل إلى الماضي","اِسْتَشارَ على «اِسْتَفْعَلَ».","همزة «أَستشير» للمضارعة."],["في حقل الأرنب قبل الجفاف","اِسْتَحْسَنَ الأرنبُ عُشْبَهُ.","أيْ عَدَّهُ حَسَنًا."],["حُكْمُ الأسد","استأثر الأرنبُ بالماءِ سنينَ،","فأمره الأسدُ أن يقتسمه","مع جاره."],["سؤال للنقاش","«استشار» و«استحجر».","أيُّهما أفادَ طلبًا؟","استدلّ بما أراده الأرنب من الأسد."]],"f1-66":[["أقوال في البلاغة","في ورشة الزجاج","متى تكفي كلمة؟"],["اقترب المتدرّب من الفرن","قِفْ!","أدرك المقصود في لحظته."],["في ميعاد الدرس","كيف يكتسب الزجاجُ لونَه؟","هل تكفيه كلمة الآن؟"],["قدر الكلام","يحتاج المتدرّب إلى شرح","يُبيّن ما أُضيفَ إلى الزجاج.","التفصيل هنا يخدم الفهم."],["علا ضجيج الورشة","دلَّه المعلّم بإصبعه","على الإناء الأزرق.","وصل المعنى دون صوت."],["سؤالٌ لم يتمّ بعد","أصغى المعلّم حتّى فرغ","المتدرّبُ من سؤاله.","للإصغاء موضعه أيضًا."],["مع ابن المقفّع","تتّسع البلاغة للسكوت","والاستماع والإشارة."],["سؤال للنقاش","متى تكون الإشارة أبلغ؟","ومتى تترك السامع حائرًا؟","قابل بين موقفين من الورشة."]],"f1-68":[["من تاريخ علم المعاني","كتابان وبابٌ واحد","كيف يتغيّر وقع الخبر؟"],["لسائلٍ لا يعلم","المكتبةُ مفتوحةٌ.","وصله الخبر لأوّل مرّة."],["لسائلٍ متردّد","إنَّ المكتبةَ مفتوحةٌ.","ما الذي زاد في العبارة؟"],["الباب واحد","لم تتغيّر حال المكتبة.","تغيّرت حال السامع.","ناسب التوكيدُ تردّدَه."],["دلائل الإعجاز","درس الجرجانيّ صلة المعنى","بطريقة نظم الكلام."],["مفتاح العلوم","بوّب السكّاكيّ مسائلَ منها","أحوال المخاطَب والتقديم."],["من المثال إلى الباب","أين تضع اختيارنا «إنَّ»","لهذا السائل؟","تذكّر وجه تردّده."],["سؤال للنقاش","كيف تغيّر الخبر حين","تغيّر المخاطَب؟","اشرح الأثر، ثم سمِّ باب البحث."]],"f1-70":[["المسند والمسند إليه","القِرْشُ يتكلّم!","مَن صاحب الفعل الآن؟"],["حكاية طفل وقطعة نقديّة","رَفَعَ الصبيُّ القِرْشَ.","أُسند الرفع إلى الصبيّ."],["ثمّ سُمِعَ الجواب","أَجابَ القِرْشُ.","انتقل القِرش من مفعولٍ إلى فاعل."],["قَبْلَ أن ينتبه","الطفلُ غافلٌ.","كانَ الطفلُ غافلًا.","ما الذي تغيّر في الخبر؟"],["دخلت «إنَّ»","إنَّ الطفلَ غافلٌ.","نُصب الاسم وبقي صاحبَ الحكم."],["تأمّل النقش","نُقِشَ رَسْمٌ على القِرْشِ.","أين مَن صنع النقش؟"],["غاب الفاعل","أُسند «نُقِشَ» إلى «رَسْمٌ».","صار الرسمُ نائبَ فاعل."],["سؤال للنقاش","قُلْ «رُفِعَ القِرْشُ».","إلى مَن أُسنِد الفعل؟","قارِنْه بالمشهد الأوّل مع الصبيّ."]],"f1-77":[["التقديم والتأخير","في البيت طفلةٌ","من سيتولّى رعاية الأمّ؟"],["أين نضع الوصف؟","في البيت طفلةٌ صغيرةٌ.","جاء النعت بعد الموصوف."],["قبل الوصف","«في البيتِ طِفْلَةٌ».","تقدّم الخبر وجوبًا هنا.","المبتدأ نكرةٌ محضة."],["لكلٍّ عمله","يخرج الأب إلى عمله.","فماذا تقترح الطفلة؟"],["تقسيم العمل","عليها تَمْريضُ الأمِّ.","مَن المقصودة بالضمير؟"],["مهمّة الطفلة","«عليها» خبرٌ مقدَّمٌ،","و«تمريضُ» مبتدأٌ مؤخَّرٌ.","بدأنا بمَن تتولّى الرعاية."],["غيّر الترتيب","تَمْريضُ الأمِّ عليها.","تقدّمتِ المهمّة هذه المرّة."],["سؤال للنقاش","أيّ ترتيبٍ تختار جوابًا عن","«على مَن تمريضُ الأمّ؟»","ادعم اختيارك بما برز أوّلًا."]],"f1-86":[["الخبر والإنشاء","جرّةٌ عند الباب","ماذا يصدق وماذا يُطْلَب؟"],["اعتراف الصانع","يا أخي، كسرتُ الجَرَّةَ.","سامِحْني.","تأمّل كلَّ جملة على حدة."],["كسرتُ الجرّةَ","هو خبرٌ يمكن أن يَصْدُقَ","أو يَكْذِبَ في ذاته.","كيف نتحقّق ممّن كسرها؟"],["سامِحْني","أنشأ بقوله طلبَ الصفح.","تأخّر الجواب.","هل صار الطلب كذبًا؟"],["لحظة انتظار","يا أخي، هل عفوتَ عنّي؟","نداءٌ واستفهام. ماذا يطلب بكلٍّ؟"],["عادا إلى العمل","ما أَجْمَلَ الصَّفْحَ!","تعجّبٌ لا يطلب جوابًا."],["في موقف الاستعطاف","يصف الصانع ما حدث،","ثم يطلب ما يرجو حدوثه."],["سؤال للنقاش","«عَفَوْتَ عنّي» و«اعْفُ عنّي».","أيّهما يقبل التكذيب؟","علّل من زمن الفعل ومقصود قائله."]],"f1-93":[["الخبر وأغراضه","رسالةٌ في الطريق","لِمَ نخبر مَن يعرف؟"],["لشخصٍ لم يبلغه الخبر","وَصَلَ الكِتابُ.","خبرٌ ابتدائيّ بلا توكيد."],["لمتردّدٍ في وصوله","إنَّ الكِتابَ وَصَلَ.","خبرٌ طلبيّ بمؤكِّد واحد."],["لمَن يُنكر وصوله","واللهِ لَقَدْ وَصَلَ الكِتابُ!","خبرٌ إنكاريّ تعدّدت مؤكِّداته."],["إلى مُرسِل الكتاب","وَصَلَ كِتابُكَ.","علم الآن بوصوله. هذه فائدة الخبر."],["إلى مُتلقّية الرسالة","أنتِ تسلَّمْتِ الكِتابَ.","عَرَفَتْ أنّي أعلم. هذا لازم الفائدة."],["ومن رثاء المتنبّي","فماتَتْ سُرورًا بي","فَمُتُّ بها غَمًّا","بعد أن وصلها كتابه."],["سؤال للنقاش","كيف كشف الخبرُ حسرةَ الشاعر","على جدّته؟","وازن بين لفظين من عجز البيت."]],"f1-106":[["مراجعة في العَروض","أسدٌ من الظلّ","هل نكتب كلَّ ما نسمع؟"],["قال الراوي","هٰذا أَسَدٌ يَزْأَرُ.","صِلْ كلمة «أسدٌ» بما بعدها."],["الكتابة العروضيّة","هَاذَا أَسَدُنْ يَزْأَرُ.","ظهرت ألف المدّ ونون التنوين."],["رَقَّ صوتُ الراوي","«رَقَّ» تُكتَب «رَقْقَ».","فككنا المشدّد إلى ساكن فمتحرّك."],["جرّب النقر","«كَمْ» متحرّكٌ فساكن.","«لَكَ» متحرّكان.","سببٌ خفيف ثم سببٌ ثقيل."],["زِدْ ساكنًا بعد حركتين","نَعَمْ.","هكذا يتكوّن الوتد المجموع."],["حين يُنشِد الراوي بيتًا","آخر تفعيلة في الصدر عَروض،","وآخر تفعيلة في العجز ضَرْب.","وما سواهما حَشْو."],["سؤال للنقاش","ماذا ينقص من «أَسَدُنْ»","إذا وقف الراوي على «أَسَدْ»؟","انطق الصورتين وعلّل الفرق."]],"f1-110":[["بحر الوافر","خطوةٌ ساكنة","هل قَصُرَ البيت؟"],["من شاهد الدرس","زَماني كُلُّهُ غَضَبٌ وَعَتْبُ","أشبِعْ ضمّة هاء «كلّهُ» هنا."],["التفعيلة الأولى","زَمَانِي كُلْ","مُفَاعَلْتُنْ","وقع الحدّ في وسط «كُلُّهُ»."],["قارن بالثانية","لُهُو غَضَبُنْ","مُفَاعَلَتُنْ","عادت اللام متحرّكةً في الميزان."],["العَصْب","مُفَاعَلَتُنْ ثم مُفَاعَلْتُنْ.","سكَن الخامس من غير حذف تفعيلة."],["آخر الصدر","وَعَتْبُو","فَعُولُنْ","هي الثالثة في شطر الوافر التامّ."],["ماذا لو جُزِئَ الوافر؟","تبقى تفعيلتان في كلّ شطر.","كم تفعيلةً تبقى في البيت؟"],["سؤال للنقاش","لماذا لا يكفي سكون اللام","للحكم بأنّ البيت مجزوء؟","استدلّ بعدد تفعيلات الشطر."]],"f1-115":[["بحر الرَّمَل","شطرٌ على الساحل","هل اختفت الموجة الثالثة؟"],["الرمل التامّ في أصله","فَاعِلَاتُنْ فَاعِلَاتُنْ فَاعِلَاتُنْ","ثلاث مرّات في كلّ شطر."],["من شاهد الدرس","نَحْنُ كُنَّا قَدْ عَلِمْتُمْ قَبْلَكُمْ","تتبّع الإيقاع حتّى النهاية."],["فُكَّ الشدّة","نَحْنُ كُنْنَا • قَدْ عَلِمْتُمْ","فَاعِلَاتُنْ • فَاعِلَاتُنْ","بقيت «قَبْلَكُمْ»."],["نهاية الصدر","قَبْلَكُمْ","فَاعِلُنْ","تغيّرت الثالثة وبقي موضعُها."],["تغيّرٌ آخر داخل الوزن","فَاعِلَاتُنْ تُصْبِحُ فَعِلَاتُنْ.","حُذِف الثاني الساكن. هذا الخَبْن."],["في مجزوء الرَّمَل","تفعيلتان في الصدر،","وتفعيلتان في العجز."],["سؤال للنقاش","اقرؤوا الشطرَ بصوتٍ مسموع.","أفيه ثلاثُ تفعيلاتٍ أم اثنتان؟","بيّنوا موضع «قَبْلَكُمْ» في الوزن."]],"m2-12":[["المؤنس  /  الشعر الجديد","أين ينتهي السطر؟","ولماذا يطول ثم يقصر؟"],["بحر الرَّمَل","اقرأ «فاعلاتن» أربع مرّات.","ثمّ دعها مرّةً واحدة","في سطرٍ مستقلّ."],["الأذن والعين","يتفاوت طول السطر،","وتبقى نبضةُ التفعيلة","مسموعةً في كلّ سطر.","ما الذي تغيّر إذن؟"],["موضع الوقفة","يختار الشاعر موضع الوقفة","بحسب انفعاله.","فكيف يجدّد صورةً مألوفة؟"],["دجلة في شعر نازك الملائكة","للنهر يدان.","يلفّهما حول المدينة","كما يعانق عاشقٌ حبيبته."],["ما تحمله القُبَل","في قُبَل النهر طينٌ.","ومع ارتفاع الماء يوشك","العناق أن يُغرق المدينة."],["قرينة في الصورة","كيف اجتمع الحبّ والخوف؟","يكشف الطينُ في العناق","خطرَ الفيضان."],["للنقاش  /  ص ١٢–١٥","لو غاب الطين عن الصورة،","فهل يبقى للعناق خطره؟","اختبر قراءتك بقرينة ثانية."]],"m2-16":[["السيّاب  /  أنشودة المطر","أنشودة المطر","أيبكي المطر أم يبتسم؟"],["على عتبة الانتظار","يسأل طفلٌ عن أمّه.","يَعِدونه بعودتها،","ويتهامسون بما يُخفونه عنه."],["قبل سؤال الطفل","في مطلع القصيدة عينان","كغابتَي نخيلٍ وقت السَّحَر.","تُورِق الكروم حين تبتسمان."],["مساءٌ مُتعَب","«تثاءب المساء»","كأنّ الوقت نفسه أرهقه","انتظار الأمّ مع الطفل."],["«أكاد أسمع»","يعلو فوق نشيج الوحيد","أنينُ القرى في العراق","وإنشادُ المهاجرين.","مَن صار يتكلّم في المطر؟"],["من قطرة إلى أخرى","قطرة مطر، ودمعة جائع،","وقطرة دم.","تجمعها كلمة «كلّ»."],["وعدٌ بالنموّ","كانت الكروم تُورِق،","وها هي أجنّة الزهر","تَعِدُ بابتسامة الغد."],["للنقاش  /  ص ١٦–١٨","هل يمحو الرجاءُ","حزنَ الطفل المنتظر؟","وازن بين صورتين من القصيدة."]],"m2-24":[["سيف الرحبي  /  مَطْرَح","قصيدة حبّ إلى مدينة","كيف ينبض شاطئٌ؟"],["لحظة اللقاء","تبدأ لحظة اللقاء","بظرفٍ وفعلٍ ماضٍ","«حين تمدّدتُ»."],["قلبٌ من ضوء","يشبه الشاطئ قلبًا،","ونبضاتُه مناراتٌ.","ما الذي تحرّكه الأفعال؟"],["ذاكرة الميناء","قراصنة وتجّار وأطفال…","تسبقهم «كم» مرّةً","بعد مرّة.","هل ينتظر جوابًا بالعدد؟"],["مَن أقاموا هنا","تستعيد «كم» الخبريّة","كثرة العابرين، ثمّ نرى","القرويّين والحطّابين."],["تحت القلاع","تتوالى رحلات الشاعر.","وتعيده القلاع إلى الطفل","الذي كانه في مَطْرَح."],["الخاتمة","بحرٌ في كفّ عفريت،","ثمّ ارتجافة عصفور.","ما أصغرها أمام البحر!"],["للنقاش  /  ص ٢٤–٢٥","أيّهما أبقى في ذاكرة الطفل،","هيبة البحر أم رجفة الطائر؟","استدلّ من مشهدين في القصيدة."]],"m2-30":[["قاسم حدّاد  /  قراءة","أنشودة المطر","مَن يطرق الجدار؟"],["موعدٌ بلا اتّفاق","يهطل المطر.","ويطرق صديق الراوي الجدار","ليخرج معه إلى الساحل."],["على الساحل","هناك يطلب الصديق","أن يسمع «أنشودة المطر».","فيقرأها له الراوي."],["في ذاكرة القارئ","يتكرّر اللقاء.","وكلّما هطل المطر استعاد","القارئ صوت القصيدة.","أيّهما يستدعي الآخر؟"],["أثر المخيّلة","في قراءة حدّاد،","غيّرت القصيدة ما يراه","الصديقان في المطر."],["من اللقاء إلى الرسالة","ينقل حدّاد رسالةً للسيّاب","إلى سهيل إدريس.","تُظهر الرسالة تواضع الشاعر."],["عند التشييع","هطل المطر يوم التشييع.","فقرأ حدّاد في هطوله","حضورًا للقصيدة بعد رحيله."],["للنقاش  /  ص ٣٠–٣٣","ما الذي أضافه خيال القارئ","إلى حدثٍ من أحداث الطقس؟","قارن يوم التشييع بلقاء الساحل."]],"m2-34":[["قاسم حدّاد  /  قراءة","رأس السيف المسافر","كيف تسافر قصيدة؟"],["مدنٌ تتبدّل","يتتبّع حدّاد أسفار الرحبي","بين المدن، ثمّ يبحث","عن أثر الرحلة في شعره."],["نقطة البدء","اسم قرية الشاعر «سُرور».","توقّف عند الاسم قليلًا.","أيّ شعورٍ يَعِدُ به؟"],["ليلٌ آخر","تُطلّ الكوابيس من القصيدة.","وبجوار الوجع نسمع","اسم «سُرور» على نحو آخر."],["من سفرٍ إلى سفر","تتغيّر المدن.","فهل يكفي أن يتغيّر المكان","كي تتجدّد القصيدة؟"],["ميزان الناقد","يقارن حدّاد بين الدواوين.","كيف تتشكّل الصورة؟","وماذا تفعل اللغة فيها؟"],["حين يتكرّر الجديد","حتى شعر التفعيلة","قد يصبح قيدًا إذا اشترطنا","على كلّ شاعر أن يتّبعه."],["للنقاش  /  ص ٣٤–٣٦","لو حلّ اسمٌ محايد","محلّ «سُرور»، فماذا نفقد؟","استدلّ بما وضعه الناقد بجوارها."]],"m2-38":[["الأدب المسرحي","حقيبةٌ على الخشبة","هل يقع صراعٌ بلا خصم؟","مشهدٌ متخيّل"],["مناجاة","أأرحل اليومَ لألحق بعملي،","وأترك أبي وحده؟","يتكلّم المسافر مع نفسه."],["إرشادٌ مسرحيّ","يرفع الحقيبة،","يمشي خطوتين،","ثمّ يعيدها إلى جوار الكرسيّ.","أيّ رغبةٍ غَلَبَت؟"],["من الورق إلى العرض","أسمعنا الكلامُ تردّده،","وأرتنا الحركةُ أثره.","جرّب تغيير الحركة الأخيرة."],["تجارب المسرح العربي","اقتبس مارون النقّاش","«البخيل» عن موليير،","ودرس جورج أبيض فنّ المسرح."],["صراعٌ مع الزمن","في «أهل الكهف»","جعل توفيق الحكيم الزمنَ","خصمًا على الخشبة."],["المأساة والملهاة","قد يُضحكنا المسافر،","ثمّ تفجعنا نهايته.","تختلط النبرتان في عمل واحد."],["دورك في الإخراج","كيف تجعل الحقيبة نفسها","سببًا للضحك أو للأسى؟","اقترح حركةً وفسّر أثرها."]],"m2-43":[["من مسرحيّة «أهل الكهف»","كم لبثنا في الكهف؟!","هل ترك الزمنُ شاهدًا؟","توفيق الحكيم"],["شكّ مشلينيا","يحكّ رأسه بظفره،","فينتبه إلى طول لحيته.","ألم يأتِ الكهف حليقًا؟"],["ملاحظة يمليخا","أمّا يمليخا فلاحظ","طول أظافره حين أخرج","قطعة الفضّة للرجل."],["بين أسبوع وشهر","اتّفقا على حدوث تغيّر،","واختلف تقدير المدّة.","أيُخبرنا الطول بعدد الأيّام؟"],["عند باب الكهف","ضجّةٌ في الخارج.","يقترب الناس فيظنّ الفتية","أنّهم محاصَرون."],["حين أُضيئت الخشبة","تكشف المشاعل هيئة الفتية.","يتراجع أوّل الداخلين،","ثمّ يفرّ الباقون."],["بعد الضجّة","بقي الفتية في ذهول.","كانوا يخافون القادمين،","فإذا بالقادمين يخافونهم."],["للنقاش  /  ص ٤٥","لو أطفأنا المشاعل،","فما الذي يصعب تفسيره؟","استدلّ بحركةٍ وعبارةٍ من المشهد."]],"m2-49":[["المسرح الذهني عند الحكيم","كيف نرى الزمن","على خشبة المسرح؟","قراءة السعيد الورقي"],["رغبة مرنوش","يخرج مرنوش من الكهف","ويريد أن يعود إلى بيته","وزوجته وولده."],["ثمن الغياب","مرّت قرونٌ وهو نائم.","فأين يجد أسرته الآن؟"],["عند القبر","يدلّه سائلٌ مسنٌّ على قبر ابنه.","مات الابن عن ستّين عامًا."],["ماذا خسر الأب؟","نستطيع عدّ السنين.","لكنّنا ندرك ثقلها حين نرى","أبًا فاتته حياة ابنه."],["حدود الاختيار","يرى الورقي أنّ الفكرة","تتحكّم في مصائر الشخصيّات،","حتى حين تبدو حرّة."],["امتحان الفكرة","يريد مرنوش استعادة أسرته.","ويمنعه الزمن من استعادتها.","هل يملك تغيير مصيره؟"],["للنقاش  /  ص ٤٩–٥٠","هل أقنعك رأي الناقد","في حرّيّة الشخصيّات؟","اختبره بمصير شخصيّة أخرى."]],"m2-52":[["أدب السيرة الذاتيّة","أنا أم هي؟","كيف أروي طفولتي؟","تجربة في الكتابة"],["ذكرى متخيّلة","وقفتْ عند باب المدرسة","تقبض على حزام حقيبتها.","خيّل إليها أنّها لن تدخل."],["صاحبة الذكرى","أعرف اليوم ما أخافها.","تلك الصغيرة عند الباب","هي أنا."],["زمنان في سيرة","خافت الطفلة في الماضي،","وتفهم الكاتبة اليوم","ما عجزت عن فهمه يومئذٍ."],["مسافةٌ يصنعها الضمير","تجعل «هي» الطفلةَ","كأنّها أمام عيني الكاتبة.","هل تغيّرت صاحبة الحكاية؟"],["هوية الراوي","في «الأيّام» يتحدّث الكاتب","عن نفسه بضمير الغائب.","وهو الراوي وبطل السيرة."],["كيف نؤرّخ للسيرة؟","استعاد ابن خلدون ماضيه.","فهل ظهور ملامح السيرة","وتبلور الفنّ حدثٌ واحد؟"],["تجربة ثانية","كيف تروي لحظةَ الوصول","إلى المدرسة بضمير المتكلّم؟","حدّد لفظًا تغيّر وبيّن أثره."]],"m2-55":[["طه حسين  /  عهد الطفولة","أمنيةُ ابنةٍ وخوفُ أب","لِمَ يخشى أن تشبهه؟"],["حين كان في الثالثة عشرة","تأمّل عباءة الصبيّ البالية","ونعلَيه.","ماذا تتوقّع من خُطاه؟"],["في طريقه إلى الأزهر","يُسرع مع قائده إلى الأزهر،","ويبتسم وهو يُصغي للشيخ.","أيّ شغفٍ تخفيه العباءة!"],["ابنته في التاسعة","تُعجَب الطفلة بأبويها.","أتحبّ أن تعيش كما عاش","أبوها في الثامنة؟"],["ما يستثنيه الأب","تتمنّى أن تكون مثله.","ويتمنّى أن تنجو","ممّا قاساه وهو صغير."],["طعام الصبيّ","كان طعامه صنفًا واحدًا.","وحين يسأله أبواه عن عيشه،","يروي لهما حكايات الرَّغَد."],["رفقٌ يتكرّر","رَفَقَ الصبيُّ بوالديه.","وها هو أبٌ يتردّد","في إيلام ابنته بحكايته."],["للنقاش  /  ص ٥٥–٥٦","متى يصبح إخفاء الحرمان","علامةً على الرفق؟","استدلّ من قول الصبيّ وحاله."]],"m2-60":[["مغامر عُماني في أفريقيا","كم يكفي من الزاد؟","وكم بقي من الطريق؟","من مذكّرات حمد المرجبي"],["بعد نفاد الذُّرة","اشتدّ الجوع على الحمّالين.","اشترى الراوي مؤونةً.","فكَم يعطي كلَّ واحد؟"],["قرارٌ للقافلة","وزّع ما يكفي ستّة أيّام،","واحتفظ بالباقي للطريق.","ما الذي يخشاه إن وزّع الكلّ؟"],["تحذيرٌ من الوجهة","تفرّق حمّالون في القرى.","وبعد عودتهم حذّروه","من الذهاب إلى السامو."],["شهادة عمر بن سعيد","في رحلةٍ سابقة","قُتل بعض رفاقه","ونُهبت بضاعتهم.","هل يعيد النظر في قراره؟"],["مفاجأة الاستقبال","واصل السير رغم التحذير.","أرَوهُ مخزونَ العاج،","ثمّ فوجئوا بهجوم."],["صوتٌ غائب","نعرف كيف رأى الراوي","تلك اللحظة.","فهل نعرف دوافع الطرف الآخر؟"],["للنقاش  /  ص ٦٠–٦٢","أيّ تفصيلٍ رواه المسافر،","وأيّ حكمٍ يحتاج إلى شاهد؟","اقترح سؤالًا لمن غاب صوته."]],"m2-66":[["جابر عصفور  /  قراءة","طه حسين في عين ناقد","متى تصبح السيرة قدوة؟"],["من القرية إلى الجامعة","يتتبّع عصفور مسيرة طه حسين","في التعليم.","ما دلالة الرحلة عنده؟"],["صوت الأب","في «عهد الطفولة»","يخشى الأب أن يُحزن ابنته","إن قصّ عليها ما قاساه."],["سؤال الناقد","لماذا استعاد الكاتب","تلك الأيّام من ماضيه","في ذلك الوقت بالذات؟"],["عودة إلى البدايات","يربط عصفور كتابة «الأيّام»","بالجدل الذي أثاره كتاب","«في الشعر الجاهلي»."],["الطريق مرّةً أخرى","يقرأ الناقد في بلوغ الجامعة","شاهدًا على قدرة الإنسان","على تجاوز العقبات."],["تبدّل زاوية النظر","يخشى الأب أن تتألّم طفلته.","وفي قراءة الناقد ما يُلهم","قارئًا يواجه عائقًا."],["للنقاش  /  ص ٦٦–٦٧","أيّ موقفٍ من طفولة الكاتب","يقوّي قراءة عصفور؟","اختره من «عهد الطفولة» وعلّل."]],"m2-68":[["المحروقي / أسطورة تيبوتيب","كيف يصير اسمُ مسافرٍ","حديثَ الرحّالة؟"],["زمن الكشوف","تتوالى الرحلات إلى الداخل","الأفريقي، ويحتاج المستكشفون","إلى مَن يدلّهم على الطريق."],["فرصة يشترك فيها كثيرون","لو كانت الحاجة إلى الأدلّاء","تكفي لصناعة الشهرة،","فلِمَ برز حمد المرجبي؟"],["ما يخصّ صاحب السيرة","يرى المحروقي في نشأته","ميلًا إلى القيادة","ظهر منذ الصغر."],["حين يلتقي العاملان","أتاح العصر فرصةً،","وأعانته قدرته على القيادة","على اغتنامها."],["من دفتر ستانلي","يتوقّف الرحّالة عند مظهره","وتفاصيل ثيابه.","هل نرى في الثوب قائدًا؟"],["شاهدٌ من المذكّرات","عند اشتداد الجوع","قسّم المرجبي المؤونة","واحتاط لما تبقّى من الطريق."],["للنقاش  /  ص ٦٠ و٦٨–٦٩","أيّهما أدلّ على القيادة،","وصف الرحّالة أم تدبير الزاد؟","بيّن ما يثبته كلّ شاهد."]],"m2-72":[["القصّة / مشهدٌ متخيّل","جرّةٌ تأخّرت عن السوق","ما الذي أوقف بيعها؟"],["في مشغل الفخّار","جاء المشتري قبل الغروب.","ناولَه الخزّاف الجرّة،","ثمّ استردّها على عَجَل."],["بعين المشتري","دَفَعْتُ الثمن كاملًا.","تُرى، هل طمع الرجلُ","في عرضٍ أفضل؟","ما الذي يجهله الراوي هنا؟"],["لنقترب من الخزّاف","قبل أن يُسلّم الجرّة","نقرها نَقْرةً خفيفة.","أقلقه صوتها المكتوم."],["سرّ الصوت","أدار الجرّة نحو الضوء.","لاح له شقٌّ رفيع","في جدارها الداخليّ."],["ما فعله الخزّاف","اختار للمشتري جرّةً أخرى.","بدأنا بشكٍّ في أمانته","وانتهينا بدليلٍ عليها."],["من أين يبدأ القاصّ؟","قد تبدأ الحكاية بحدث،","أو بشخصيّة،","أو بجوٍّ خاصّ.","ثلاثة مداخل يذكرها ستيفنسن."],["للنقاش  /  ص ٧٢–٧٥","كيف ربطت مهنة الخزّاف","بين الصوت وقراره؟","احذف النَّقرة واختبر تماسك الحدث."]],"m2-76":[["زكريّا تامر / اليوم الجديد","ماذا لو ناداك غريبٌ","باسمٍ لا يخصّك؟"],["نداءٌ في البستان","«يا محمّد»","يعلو النداء،","ويبقى الجالس في مكانه.","اسمه أحمد."],["حجّة أحمد","يعمل معلّمًا.","ويسكن وحده منذ أربعة أشهر","وثلاثة أيّام.","لِمَ يذكر الأيّام بدقّة؟"],["ما يفرضه الغريب","يدّعي أنّ أحمد أخوه،","ويجعل إنكاره دليلًا","على تنكّره لصلة الدم."],["حين تعجز الحجّة","يُمسك الرجل بكتف أحمد","ويُرغمه على السير معه.","هل دحض شيئًا ممّا قاله؟"],["بعد البستان","بيتٌ جديد وعملٌ جديد.","ويحنّ أحمد إلى تلاميذه","وكتبه المتكدّسة."],["على الأرض","يلتقط المعلّم جريدةً.","وإذ يحاول أن يقرأ،","يكتشف أنّه يجهل القراءة."],["للنقاش  /  ص ٧٦–٧٧","هل اقتصر ما خسره أحمد","على اسمه القديم؟","صِل مشهد الكتف بخاتمة الجريدة."]],"m2-82":[["غسّان كنفاني  /  زمن الفقر","خمس ليرات","كم تزن ورقةٌ في جيب طفل؟"],["قبل العصر بقليل","يلتقط عصام ما يسقط","من الخضار قرب الشاحنات،","ويَصُدّ رفيقُه المنافسين."],["طعام الغد","يحمل الراوي وعصام السلّة","إلى بيتٍ يضمّ ثمانية عشر","شخصًا بلا عمل."],["تحت حذاء الشرطيّ","يلمح الصبيّ طرف ورقة.","يترك السلّة، وينتزع المال،","ويركض حافيًا."],["مطاردةٌ في الخيال","كأنّ العالم يجري خلفه.","وحتى سكّان الكواكب","لن يلحقوا به!","ما الذي ضخّم المشهد؟"],["خمسة أسابيع في جيبه","يُصرّ على أنّ المال له.","ويخشى أن يكون قد أنفقه","وأنّ ما بجيبه وَهْمٌ."],["بعد حادث الشاحنة","يفيق في المستشفى.","يتفقّد الليرات فلا يجدها،","وكلّ حزنه عليها."],["للنقاش  /  ص ٨٢–٨٤","ترك السلّة من أجل ورقة،","ولم يُنفق الورقة. لماذا؟","اختبر تفسيرك من موقفه بعد الحادث."]],"m2-88":[["متعة الاكتشاف","القصّة القصيرة","ماذا يكتشف الكاتب","وهو يكتب؟","تجربة متخيّلة"],["بداية الحكاية","أردتُ أن أكتب عن أمّي،","وعن يديها السريعتين","وهما تخيطان قمصاننا."],["تفصيلٌ صغير","تذكّرتُ غُرَزًا معوجّةً","في كُمّ قميصٍ أزرق.","كانت أوّل ما خِطْتُ بيدي."],["سؤالٌ لم أتوقّعه","كانت أمّي تُصلح كلّ خطأ.","فلماذا تركت غُرَزي","على حالها؟"],["ما تكشّف للراوية","بدأتُ أصف مهارة أمّي،","فإذا بي أكتب عن فرحتها","بمحاولتي الأولى."],["اختبارٌ للحبكة","تخيّل أن تجد الراوية","القميص في صندوقٍ صغير","بعد غياب سنين.","ما الذي يُمهّد لظهوره؟"],["تفصيلٌ يمهّد للخاتمة","نُري القارئ كيف تُخَبِّئ الأمّ","في الصندوق أوّلَ قطعة","يصنعها كلٌّ من أولادها."],["للنقاش  /  قصّة القميص","لِمَ نصدّق الآن أن القميص","كان في الصندوق؟","اقترح تمهيدًا آخر وعلّل اختيارك."]],"m2-91":[["الأقصوصة  /  خبرٌ تراثي","خصومةٌ على قطيع","مَن الخاسر في الطريق؟"],["أمنيّة المسافر الأوّل","تمنّى أغنامًا كثيرة،","لينتفع بلبنها ولحمها","وصوفها."],["أمنيّة المسافر الثاني","تمنّى ذئابًا تأكل الأغنام.","واشتدّ الخصام حتى أمسك","كلٌّ منهما بتلابيب صاحبه."],["الحَكَم","اتّفقا أن يحكم بينهما","أوّلُ مَن يمرّ.","فأقبل شيخٌ يحمل زِقَّيْ عسلٍ."],["ما الذي ضاع؟","الأغنام في الخيال،","والذئاب في الخيال.","فما ثمن الخصومة؟"],["حُكمٌ يَسكُب العسل","أراق الشيخ عسله على التراب","ليؤكّد حماقة الرجلين.","توقّفت الحكاية هنا."],["ما تركه الراوي لنا","ذكر الراوي فعل الشيخ","وترك للقارئ أن يحكم","على الحَكَم نفسه."],["للنقاش  /  ص ٩١–٩٤","لو اكتفى الشيخ بتوبيخهما،","فهل نُدهَش بالقدر نفسه؟","بيّن أثر العسل الحقيقيّ في المفارقة."]],"m2-96":[["الترجمة الأدبيّة","هل يكفي القاموس","لنقل حفاوة المضيف؟"],["مثالٌ على الكناية","يترجم «فلانٌ كثيرُ الرَّماد»","حرفيًّا، فيتخيّل القارئ","موقدًا مُهمَلًا.","ما الذي غاب عن الترجمة؟"],["وراء الرَّماد","كثرة الرماد تعني هنا","كثرة الطبخ للضيوف.","فيمدح القائل كرم مضيفه."],["في حوار المترجمين","يُنبّه يوسف بكّار","إلى أثر التركيب في المعنى،","وينتقد دودو النقل القاموسيّ."],["ماذا يختار المترجم؟","إذا وصفه بالسخاء","نقل المدح،","فأين صورة الموقد؟"],["قبل نقل الكتاب","قد تتوافر ترجمات كثيرة","عن لغةٍ ما لكثرة مَن","يتقنون الترجمة عنها."],["ما الذي يعنينا؟","يلفت محمّد مواعدة نظرنا","إلى سبب اختيار الكتاب.","ما القضيّة التي تجمعنا بأهله؟"],["للنقاش  /  ص ٩٦–٩٩","كيف تنقل معنى الكرم","وتُبقي أثر الرماد في العبارة؟","اقترح صياغةً وبيّن ما حفظته."]],"m2-100":[["الصحراء العربيّة","هل يتغيّر الزمن","حين نركب الجمل؟","رحلة إلى سيناء"],["إيقاع السير","تميل الإبل في سيرها،","فيتمايل الجسد،","ثمّ تألف الروح الإيقاع."],["ما لا تقيسه الساعة","يصف الرحّالة الزمنَ","كأنّه سائلٌ يتدفّق،","يَصعُب فصل بعضه عن بعض."],["على امتداد البصر","ظهر في الأفق لونٌ زهريّ.","حسبه الرحّالة بحرًا.","فما الذي يقترب؟"],["عند هبوب الرمل","إنّها عاصفة رمليّة!","تدور الجِمال حول نفسها،","وتكاد تفقد توازنها."],["شعوران في العاصفة","هابَ العاصفةَ.","وفرح في سرّه بأن يضيف","هذه التجربة إلى رحلاته."],["بعد هدوء الريح","عند النار عجن طُعمةُ الطحين.","وكانوا يدّخرون للغريب","قهوةً وتمرًا رغم قلّة الزاد."],["للنقاش  /  ص ١٠١–١٠٣","أين ترى الرحلة بعين زائر؟","وأين تشعر بألفته مع رفاقه؟","استدلّ من وصفه وفعلٍ أعجبه."]],"m2-108":[["لمحة من سيرة كازانتزاكيس","متى يشعر المسافر","أنّه عاد إلى بيته؟"],["من لغة إلى أخرى","تجوّل الكاتب اليوناني","بين البلدان.","ونقل أعمالًا أدبيّة بالترجمة."],["لقاءٌ في سيناء","أعجبه أنّ رفاقه يدّخرون","للضيف بعض القهوة والتمر","وإن قلّ طعامهم."],["من اللقاء إلى الكتابة","في وصفه اقترنت قلّة الزاد","بسعة الكرم. وهكذا عرفنا","أهل المكان ممّا قدّموه."],["عند ميناء شرقيّ","برتقالٌ وبطّيخٌ متعفّن،","وزوارقُ في الميناء.","كيف تنشأ الألفة هنا؟"],["أيّ صوتٍ نسمع؟","يقول الرحّالة عن الشرق","إنّه وجد نفسه فيه.","مَن يُعلّق على التجربة؟"],["صوت كاتب السيرة","تختم السيرة بحكمٍ أوسع","عن إيمان الكاتب بالإنسان","وانتمائه إليه."],["للنقاش  /  ص ١١١–١١٢","أيّهما يُقوّي حكم السيرة،","مشهد الميناء أم ضيافة البدو؟","انسب كلّ قولٍ إلى صاحبه."]],"m2-114":[["حوار الشعوب","الخبر نفسه على شاشتين","هل بدأ الحوار؟"],["مثالٌ متخيّل","يشاهد فريقان في بلدين","بثًّا عن أسراب طيورٍ","تتوقّف على ساحلَيهما."],["اقتراحٌ من طرف واحد","يكتب الفريق الأوّل خطّة","لحماية الطيور، ويرسلها","إلى الثاني لينفّذها.","مَن صاغ القرار؟"],["ما فات الخطّة","للطّيور في الساحل الآخر","موعد وصول مختلف.","يقترح أهله تعديل وقت الرصد."],["بعد الإصغاء","يختار كلّ فريق موعدًا محليًّا","ويتّفقان على طريقة العدّ","ويتبادلان النتائج."],["موضع التكافؤ","تغيّرت الخطّة برأي الطرفين،","واحتفظ كلّ ساحل بخصوصيّته.","أيّ فرقٍ أحدثه حقّ الردّ؟"],["مصيرٌ مشترك","يعبر السرب الحدود.","فما يهدّده في محطّة","قد يُنقص عدده في التالية."],["للنقاش  /  ص ١١٤–١١٥","متى يصير اتّصال الشعوب","تعاونًا يحمي الحياة؟","اربط مثال السرب بمثال من المقال."]],"m2-117":[["شجرة التواصل الحضاريّ","رحلةُ حبّةِ لُبان","كيف وصلت من ظفار إلى روما؟","المؤنس   •   الفصل الثاني"],["ظفار   /   التوقيع","يَجرح الجامعُ لِحاءَ الشجرة.","يسمّي أهلُ ظفار","الضربةَ الأولى «التوقيع»."],["في انتظار القطرة","يتكرّر التجريح،","ويُترك السائلُ على الجذع","حتّى يتجمّد.","لماذا لا تُجمع القطرة فورًا؟"],["من الجذع إلى السوق","تُجمع الحبّات.","منها بخورٌ في الأعراس،","ومنها ما يدخل في العطور."],["طريق القوافل","من ظفار إلى غزّةَ","قطعت أحمالُ اللُّبان","طريقًا طويلًا على الإبل."],["عند الميناء","نُقل اللُّبانُ إلى السُّفن،","ومن غزّةَ مضى إلى أوروبا،","ومن أسواقها روما.","أين تبدّلت وسيلةُ النقل؟"],["أكثر من طريق","ينتظر البحّارُ القافلة،","ويحتاج مُنتجُ اللُّبان","إلى مَن ينقله إلى السوق."],["للنقاش   /   المؤنس ص ١١٧–١٢٠","لماذا سمّاها الكاتبُ","«شجرة التواصل الحضاري»؟","استدلّ بمحطّتين من رحلة اللُّبان."]],"m2-121":[["الشباب ووقت الفراغ","بعد الجرس","مَن يختار ما أفعله؟","حكاية نادي المدرسة"],["خياراتٌ كثيرة","تصويرٌ ومسرحٌ ورياضة.","وزّعت المدرسة الطلبة","دون أن تسألهم.","هل يكفي تنوّع الأنشطة؟"],["اقتراح من الطلبة","طلب ثلاثة زملاء","أن يتعلّموا معًا إيقاعًا","من فنون بلدهم."],["قرارٌ له أثر","أضاف النادي حلقة إيقاع،","واختار الزملاء بأنفسهم","موعد التمرين ودَوْر كلّ فرد."],["الغاية من التدريب","يريدون أن يضربوا الدفوف","في وقت واحد.","فكيف يعرفون مدى تقدّمهم؟"],["ماذا تقول الأرقام؟","زاد عدد الحاضرين.","أهذا دليل على الإقبال","أم على تحسّن العزف؟"],["تجربة للاستماع","يسجّلون النمط نفسه","قبل التدريب وبعده،","ويعدّون مرّات اختلال التزامن."],["للنقاش  /  ص ١٢١–١٢٣","ما النشاط الذي تختاره؟","كيف تعرف أنّك تقدّمت فيه؟","سمِّ أثرًا يُسمَع أو يُرى."]],"m2-124":[["السينما والأدب","مفتاحٌ في البحر","هل نشاهد الفيلم نفسه؟","مثالٌ متخيّل"],["من الصفحة إلى الشاشة","يتردّد بطل القصّة قبل أن","يرمي مفتاحه.","يرينا الفيلم المفتاح يغرق."],["أين ذهب التردّد؟","يريد المنتج مشهدًا سريعًا","يجذب روّاد السينما.","ويريد المخرج أن نُخَمِّن."],["من صاحب القرار؟","اختفى التردّد من الشاشة.","فهل نستطيع من اللقطة وحدها","أن نعرف دافع الحذف؟"],["من مخاوف النقّاد","ينقل فؤاد دوّارة خوف نقّادٍ","من أفلامٍ تُغري بالفرجة","وتهمل التفكير طلبًا للربح."],["عند الخروج","رأى مشاهدٌ في الغرق","وداعًا للماضي،","ورآه آخر إخفاءً لدليل."],["حدود المثال","أمامهما صورة واحدة","وقراءتان مختلفتان.","هل يختلف المشاهدون دائمًا؟"],["للنقاش  /  ص ١٢٤–١٢٧","أيّ تفصيلٍ لو أضفته","لرجّح إحدى القراءتين؟","صِف اللقطة وعلّل اختيارك."]],"m2-130":[["كيف تكتب بحثًا؟","مكتبةٌ كاملة أمامك.","بأيّ سؤالٍ تبدأ؟"],["من موضوعٍ إلى سؤال","شعر السيّاب موضوعٌ واسع.","كيف صوّر الانتظار في مشهد","الطفل في «أنشودة المطر»؟"],["مصدرٌ أوّل","عُد إلى القصيدة نفسها.","سجّل الشاهد ورقم صفحته","قبل أن تقرأ تفسير الناقد."],["مرجعٌ للدراسة","دراسةٌ للقصيدة كلّها،","وأخرى لإيقاعها فقط.","أيّهما أقرب إلى سؤالك؟","تأمّل ما تعالجه كلّ دراسة."],["في متن البحث","يتثاءب المساء وتدمع الغيوم.","تتعب الطبيعة وتحزن كالطفل.","تحقّق من ص ١٧."],["خاتمةٌ بقدر الدليل","وجدنا أثر الانتظار","في صورتين من هذا المشهد.","هل قرأنا شعر السيّاب كلّه؟"],["آخر ما نكتب","نعود إلى المقدّمة لنبيّن","سبب الاختيار وخطّة البحث،","ثمّ نُعِدّ الفهرس."],["دورك  /  ص ١٣٠–١٣١","اختر نصًّا من «المؤنس».","ما السؤال الذي ستبحث فيه؟","عيّن شاهدًا ومرجعًا ودور كلٍّ منهما."]],"m2-132":[["الحوار الصحفي","سؤالٌ لم أكتبه من قبل","كيف وُلد أثناء اللقاء؟","مقابلة متخيّلة"],["قبل المقابلة","شاهدت الصحفيّة معرض مريم.","ولفتتها سلالٌ صغيرة","من خوص النخيل."],["بداية الحديث","كيف تعلّمتِ نَسْج السلال؟","تتذكّر مريم جلستها الأولى","بجانب جدّتها."],["سؤالٌ أدقّ","بمَ تبدئين صنع السلّة؟","أُبلّل الخوص أحيانًا","قبل أن أثنيه."],["كلمةٌ تستحقّ المتابعة","«أحيانًا»؟","متى تحتاجين إلى تبليله؟","وُلد السؤال من الجواب."],["قيدٌ في الإجابة","تشرح مريم أنّها تُبلّله","حين يجفّ ويصعب ثنيه.","فهل تكتب الصحفيّة «دائمًا»؟"],["من التسجيل إلى الصفحة","مريم تحكي أسرار الخوص","عنوانٌ يجمع الاسم والموضوع.","ويظهر السؤال بخطّ أثقل."],["دورك  /  ص ١٣٢–١٣٥","كيف تواصل الحديث عن الخوص","من آخر إجابة لمريم؟","اختر لفظًا وابنِ عليه سؤالك."]],"m2-136":[["كتابة قصّة  /  أمّ مثاليّة","بين أوّل الحكاية وآخرها","سنواتٌ تنتظر قلمك.","كيف نكتبها؟"],["حيث يقف المطلع","يوسف يُقارب السادسة.","يتطلّع عبد الله وفاطمة","إلى يوم دخوله المدرسة."],["حيث تنتهي القصّة","نعرف أنّ كفاح فاطمة أثمر،","وأنّ يوسف نفع مجتمعه.","ماذا جرى بين اللحظتين؟"],["احتمالٌ لوسط الحكاية","توفّي عبد الله.","واقترب أوّل يوم دراسيّ","ولم تملك فاطمة ثمن الحقيبة."],["قرار فاطمة","باعت سلّتين من صنعها.","وحين عاد يوسف بحقيبته،","كان الخوص ينتظرها من جديد."],["كيف تمرّ السنوات؟","تتبدّل كتب يوسف كلّ عام،","وتظلّ أمّه تسهر","على نسج السلال."],["ثمرةٌ ممكنة","كبر يوسف وفتح مشغلًا","يدرّب فيه شباب قريته.","وعلّق فيه سلّةً قديمة."],["دورك  /  ص ١٣٦–١٣٧","اختر عقبةً أخرى لفاطمة.","كيف تتخطّاها؟","أظهِر أثر قرارها في مستقبل يوسف."]],"m2-138":[["العقل في الإسلام","ما الذي يجعل الشاهد","دليلًا على رأينا؟"],["الدعوى","للعقل مكانةٌ في الإسلام.","كيف نساند هذه الدعوى","بالقرآن والتاريخ؟"],["شاهدٌ من القرآن الكريم","اقرأ الآيتين ١٩٠ و١٩١","من سورة آل عمران.","بمَ وُصِف أولو الألباب؟"],["وجه الاستدلال","من صفاتهم التفكّر","في خَلْق السماوات والأرض.","وفي مدحهم تقديرٌ للتفكّر."],["شاهدٌ من تاريخ العلوم","في «كتاب المناظر»","استعان ابن الهيثم بالتجربة","في دراسته للضوء."],["الصلة بالدعوى","اختبارُ تفسيرٍ للظاهرة","صورةٌ من إعمال العقل","في طلب المعرفة."],["حدود الشاهد","عرفنا طريقة بحث الضوء","من تاريخ العلوم.","وعرفنا فضل التفكّر من الآيتين."],["دورك  /  ص ١٣٨–١٣٩","لو اكتفينا باسم العالم،","فأيّ حلقةٍ تسقط من الحجّة؟","أعِد بناءها مستندًا إلى إنجازه."]],"m2-140":[["الحوار حول قضيّة","سمعتُ رأيًا لا أوافقه.","بماذا أبدأ؟"],["القضيّة المطروحة","يعرض الكتاب رأيًا","يرفض الاستنساخ بكلّ أشكاله.","لنتوقّف عند كلمة «كلّ»."],["قبل أن أحكم","ما المقصود بالاستنساخ هنا؟","وهل تنطبق حجّتك","على جميع صُوَره؟","أنتظر الجواب قبل التعقيب."],["سؤالان مختلفان","هل نستطيع فعل شيءٍ ما؟","وهل يصحّ أن نفعله؟","ما الذي يثبته الجواب الأوّل؟"],["مثالٌ يوضّح الفرق","أستطيع نسخ عملٍ فنّيّ.","فهل يحقّ لي أن أعرضه","باسمي؟"],["لنُصغِ إلى القيد","حصر زميلي اعتراضه","في احتمال وقوع ضرر.","سألته عن دليله عليه."],["قبل الخلاصة","نتّفق على فحص الضرر.","ويبقى أن نعرف هل يلحق","بكلّ صورةٍ ناقشناها."],["حوارٌ شفهيّ  /  ص ١٤٠–١٤١","انقل سبب زميلك بأمانة،","ثمّ اسأله عن حدوده.","ما الدليل الذي قد يغيّر رأيك؟"]],"m2-142":[["التخطيط  /  أوقات الفراغ","لو اختفت عناوين المقال،","كيف نستردّ خطّته؟"],["صورة البداية","يُشكّل الصانع مادّته بيديه.","ويصوّر الكاتب الوقت مادّةً","نُشكّل منها حياتنا."],["من الصورة إلى المشكلة","إذا ضاع بعض الوقت،","ضاع بعض العمر معه.","لمن يمتدّ أثر هذا الضياع؟"],["الفرد والجماعة","يُهمل المرء عمله،","فيخسر من وقته،","ويخسر المجتمع من جهده."],["هل نملأ اليوم بالعمل؟","يُحذّر الكاتب أيضًا","من إنهاك الجسد.","فالراحة تُجدّد النشاط."],["بين الجدّ والراحة","نتتبّع ترتيب الفقرات.","عرض الكاتب ضرر الهدر،","ثمّ دعا إلى التوازن."],["في آخر المقال","يذكر القراءة ونفعها،","ثمّ يدعو الشباب إلى حُسن","استثمار وقتهم."],["دورك  /  ص ١٤٢–١٤٣","كيف ترتّب عناوين المقال","ليظهر انتقاله من فكرة لأخرى؟","برّر موضع القراءة في خطّتك."]],"m2-144":[["محاضر الاجتماعات","انتهى النقاش.","ما الذي تقرّر فعلًا؟","اجتماعٌ مدرسيّ متخيّل"],["مقعدان خاليان","اعتذر بدرٌ عن الحضور.","وغاب ناصر دون اعتذار.","كيف نُثبِت الفرق في المحضر؟"],["في صدر المحضر","نُثبت الزمان والمكان","والرئيس والحاضرين،","ونفصل المعتذرين عن الغائبين."],["على جدول الأعمال","اقترح سالمٌ غرس عشر شجرات","وإقامة معرض للحديقة.","هل أصبح المقترح قرارًا؟"],["ما أُقرّ","وافق الأعضاء على غرس خمس.","وكلّفوا سالمًا بإحضارها","قبل نهاية الأسبوع."],["ما أُجِّل","أُجّل النظر في المعرض.","ما الذي يتغيّر إذا كتبنا","أنّ الأعضاء رفضوه؟"],["قبل أن نتفرّق","نراجع القرار والمكلّف به","والمهلة، ثمّ نُثبت وقت الختام","وموعد اللقاء المقبل."],["دورك  /  ص ١٤٤–١٤٥","حرّر سطرًا للغرس","وآخر للمعرض.","بأيّ فعلٍ تميّز مصير كلّ بند؟"]],"m2-146":[["البرهنة  /  مستقبل عُمان","هل تكفي الإشارة إلى نخلة","لنبرهن على دور الشباب؟"],["الدعوى","يستطيع الشباب أن يخدموا","قُراهم بإتقان حرفة","تنتفع بمواردها."],["حالةٌ متخيّلة","في قرية عُمانيّة","تعلّمت شابّات من حرفيّة","كيف ينسجن سلال الخوص."],["ما أضافه العمل","كان السَّعْف متاحًا من قبل.","احتاجت السلال إلى خبرة","بالنسج وشدّ الحوافّ."],["أثرٌ نراه","وضع المزارعون تمورهم","في السلال المتينة","وحملوها إلى السوق."],["الرابط بينهما","بالعمل المتقَن صار الخوص","وعاءً يحفظ المحصول في نقله.","هنا تظهر خدمة القرية."],["إلى أيّ حدّ؟","صوّرنا نفعًا محتملًا.","فما الدليل من واقع القرية","على تحقّقه فعلًا؟"],["للنقاش  /  ص ١٤٦–١٤٧","اختر حرفةً من واقع عُمان.","ما الأثر الذي تستطيع إثباته؟","صِل بين موردٍ وعملٍ ونتيجة."]],"f2-124":[["أسلوب الاستثناء","الأسدُ مريضٌ","مَن غابَ عن عيادته؟"],["من حكاية الوحوش","عادَتِ الوُحوشُ الأَسَدَ","إلّا ثَعْلَبًا.","عادتْهُ أيْ زارتْه في مرضه."],["خارج حكم الزيارة","ذُكرتِ الوحوشُ، ولم يَرِدْ نفيٌ.","فوجب نصبُ «ثَعْلَبًا».","استثناءٌ تامّ مثبَت."],["المعنى نفسه بعبارة أخرى","لم يتخلّفْ عن عيادة الأسدِ","إلّا ثعلبٌ.","لماذا رُفع الاسم هذه المرّة؟"],["استثناء مفرَّغ","غابت المجموعةُ وسبق النفيُ.","جَرِّبْ «تخلَّفَ ثعلبٌ».","اتّضح موقع الفاعل."],["عند جُحْر الثعلب","ما رأيتُ عند الثعلبِ","سِوَى أَرْنَبٍ.","مَن الذي رآه الراوي؟"],["إعراب «سِوَى» وما بعدها","«سِوَى» مفعولٌ به هنا،","و«أَرْنَبٍ» مضافٌ إليه.","تُقدّر الفتحة على الألف."],["سؤال للنقاش","ما رأيتُ عند الثعلب إلّا …","كيف تضبط اسم الزائر؟","اذكره وعلّل اختلافه عن «أرنبٍ»."]],"f2-134":[["أسلوب الاستفهام","طبيبٌ في مجلس كِسرى","أيَكفي أن يُجيب بنَعَمْ؟"],["سؤالٌ عن الهويّة","أَعَرَبِيٌّ أَنْتَ؟","يطلب تصديق النسبة أو نفيها."],["لو عرضنا احتمالين","أَعَرَبِيٌّ أنتَ أم أَعْجَمِيٌّ؟","المطلوب تعيين أحدهما."],["بين الهمزة و«هل»","هَلْ أنتَ عَرَبِيٌّ؟","اختصّت «هل» بطلب التصديق."],["سؤالٌ عن المهنة","ما صِناعَتُكَ؟","صِناعَتي الطِّبُّ.","وقع الجواب خبرًا."],["جرّب الإحلال","في «ما صِناعَتُكَ؟»","تقدّم الخبر «ما».","محلّه الرفع."],["وتَغيَّر السؤال","ما يَحْمِلُ الطَّبيبُ؟","يَحْمِلُ الطَّبيبُ دَواءً.","تتبّع موقع الجواب."],["سؤال للنقاش","كيف اختلف محلُّ «ما»","في السؤالين الأخيرين؟","استدلّ بإعراب «الطبّ» و«دواء»."]],"f2-146":[["أسلوب النداء","قبيل السفر","هل يتغيّر النداء بالمسافة؟"],["والابن بجوار أمّه","أَعَلِيُّ، خُذْ زادَكَ.","الهمزة لنداء القريب."],["في آخر الطريق","أَيا عَلِيُّ، تَمَهَّلْ!","«أَيا» لنداء البعيد."],["أداةٌ للحالين","يا عَلِيُّ!","تصلح «يا» للقريب والبعيد."],["حين تناديه باسمه","يا عَلِيُّ، رافَقَتْكَ السَّلامةُ.","عَلَمٌ مفرد مبنيّ على الضمّ."],["أين محلّه؟","«عَلِيُّ» في محلّ نصب،","وإن ظهرت عليه الضمّة."],["ثمّ نادَتْه بما تحبّ","يا قُرَّةَ العَيْنِ!","نُصبت «قرّةَ» لأنّها مضافة."],["سؤال للنقاش","هل يكشف لفظ «يا» وحده","أنّ الابن صار بعيدًا؟","استدلّ من المشهد ومن أداة أخرى."]],"f2-155":[["أسلوب القسم","مفتاحٌ في التراب","كيف نؤكّد وعدًا بردّه؟"],["في السوق","أُقْسِمُ باللهِ","لَأَرُدَّنَّ المِفْتاحَ إلى صاحبه.","أين تنتهي جملة القسم؟"],["أُقْسِمُ باللهِ","ظهر الفعل وجرّتِ الباءُ","لفظَ الجلالةِ المقسَمَ به."],["لو اختصرنا القسم","واللهِ لَأَرُدَّنَّ المِفْتاحَ.","الواو للقسم وفعلُه محذوف."],["الوعد للمستقبل","لَأَرُدَّنَّ المِفْتاحَ.","جاء الجواب باللام ونون التوكيد."],["بعد أن وجد صاحبه","واللهِ لَقَدْ رَدَدْتُ المِفْتاحَ.","للماضي المثبَت هنا اللام و«قد»."],["حين اتُّهِمَ بإخفائه","واللهِ ما أَخْفَيْتُهُ.","سبق النفيُ الفعلَ الماضي."],["سؤال للنقاش","أيُّ جوابٍ يصلح قبل الردّ،","وأيُّهما يحكي ما تمّ؟","قارِنْ بين علامتَي التوكيد في كلٍّ."]],"f2-165":[["أسلوب الشرط","وصيّة النوخذة","كيف يردّ البحرُ ما نفعله؟"],["تتكرّر الرحلة والذكرى","كلّما أَبْحَرَ ناصرٌ","تَذَكَّرَ وصيّةَ أبيه.","«كلّما» للتكرار ولا تجزم."],["ومن وصيّته في البحر","مَتَى تُهْمِلْهُ يُهْمِلْكَ.","أين يظهر أثر «متى»؟"],["شرطٌ وجواب","تُهْمِلْهُ • يُهْمِلْكَ","جزمت «متى» الفعلين."],["تأمّل آخر الفعل","قبل الهاءِ وقبل الكافِ","لامٌ ساكنة.","تلك علامة الجزم في كلٍّ منهما."],["طَلَبٌ في الجواب","إنْ تُبْحِرْ فَافْحَصْ حِبالَكَ.","ربطتِ الفاءُ الأمرَ بالشرط."],["جوابٌ اسميّ","إنْ تُبْحِرْ فَأَنْتَ مَسْؤولٌ","عَنْ سَلامَةِ مَنْ مَعَكَ."],["سؤال للنقاش","هل نستغني عن الفاء","إذا بدأ الجواب بـ«أنتَ»؟","علّل، ثم صُغْ جوابًا فعليًّا مجزومًا."]],"f2-176":[["الإبدال","عباءةٌ تحت المطر","أين ذهبت واو «وَقَى»؟"],["على درب الجبل","وَقَى الصوفُ الراعيَ البردَ.","اِتَّقَى الراعي البردَ بعباءته."],["ابنِ من «وَقَى» على «افتعل»","الصورة قبل الإبدال","اِوْتَقَى.","تقابل الواوُ فاءَ الميزان."],["مِن واوٍ إلى تاء","اِتْتَقَى ثم اِتَّقَى.","أبدلنا الواو تاءً وأدغمنا التاءين."],["انتظر انقشاع الغيم","اِصْطَبَرَ الراعي.","أصله الصرفيّ «اِصْتَبَرَ»."],["نهرَ الجَدْيَ فكفَّ","اِزْدَجَرَ الجَدْيُ.","أصله الصرفيّ «اِزْتَجَرَ»."],["تغيّرت تاء الافتعال","بعد الصاد صارت طاءً،","وبعد الزاي صارت دالًا.","بقي الحرف الأوّل من الجذر."],["سؤال للنقاش","أيُّ حرفٍ تبدّل في «اِتَّقَى»","وأيُّ حرفٍ في «اِصْطَبَرَ»؟","استدلّ بمقابلة كلّ فعل بجذره."]],"f2-181":[["الإعلال","وَعْدُ الخزّاف","كم صورةً للواو هنا؟"],["قَالَ الخزّافُ","أصله الصرفيّ «قَوَلَ».","كيف دلّنا «يَقُولُ» على الأصل؟"],["في الفعل الماضي","تحرّكت الواو بعد فتحة،","فقُلِبت ألفًا في «قَالَ»."],["في المضارع","يَقْوُلُ قبل النقل.","يَقُولُ بعده.","انتقلت الضمّة إلى القاف الساكنة."],["ماذا بقي من الحرف؟","في «يَقُولُ» بقيت الواو،","وانتقلت حركتها وحدها."],["آن موعد التسليم","وَعَدَها بإناءٍ جديدٍ.","يَعِدُها بإناءٍ جديدٍ.","قارن أوّل الجذر في الفعلين."],["هذه المرّة حُذِفَتْ","اختفت الواو في «يَعِدُ».","يُعيدها التصريف إلى الماضي."],["سؤال للنقاش","ما الذي أصاب الواو في","«قَالَ» و«يَقُولُ» و«يَعِدُ»؟","عيّن موضع الحركة قبل النقل وبعده."]],"f2-188":[["الإدغام","صوتٌ في الوادي","كم لامًا في «ضَلَّ»؟"],["ضَلَّ الرَّحّالَةُ طريقَهُ","نسمع لامًا ساكنةً","تليها لامٌ متحرّكة.","رُسِمتا لامًا مشدّدة."],["صاح لصاحبه","ضَلَلْتُ طَرِيقي!","لماذا ظهرت اللامان؟"],["حين اتّصلت تاء الفاعل","ضَلَلْتُ. سكنَتِ اللامُ","الثانية فوجب فكُّ الإدغام."],["طَلَبَ جوابًا","رُدَّ عَلَيَّ!","أمرٌ لمخاطَب مفرد."],["وحين طال الانتظار","اُرْدُدْ عَلَيَّ!","جاز الفكّ هنا أيضًا."],["وصل الجواب","«رُدَّ» و«اُرْدُدْ».","الطلب واحد والوجهان جائزان.","تأمّل همزة الوصل عند الفكّ."],["سؤال للنقاش","لِمَ لزم الفكُّ في «ضَلَلْتُ»","وجاز في «اُرْدُدْ»؟","حدّد الضمير في الأولى وصيغة الثانية."]],"f2-198":[["الإنشاء","سراجُ النافذة","هل تُخبر الأمُّ أم تطلب؟"],["تصف عادة ابنها","أنتَ لا تُطْفِئُ سِراجَكَ","قبل عودة المسافرين.","خبرٌ يمكن التحقّق منه."],["تنتظر غائبًا الليلة","لا تُطْفِئْ سِراجَكَ!","أَنشأتْ نهيًا حين تكلّمت."],["ما الفرق بين «لا» و«لا»؟","تُطْفِئُ مع النافية،","وتُطْفِئْ مع الناهية.","صِلْ كلًّا منهما بكلمة «سِراجَكَ»."],["طال الانتظار","ليتَ الغائبَ يَعودُ!","أنشأت تمنّيًا. ما المطلوب؟"],["ثم انفتح الباب","ما أَجْمَلَ اللِّقاءَ!","تعجّبٌ من غير طلب."],["ليلةٌ واحدة","خبرٌ ونهيٌ وتمنٍّ وتعجّب.","بأيّها طلبت استمرار الضوء؟"],["سؤال للنقاش","أين الإنشاء الطلبيّ","في كلام الأمّ؟","اختر مثالين وبيّن مطلوبَ كلٍّ."]],"f2-200":[["الأمر والنهي","وصيّةٌ على عتبة المجلس","كيف ينصح الأب ابنه؟"],["مِن وصيّة المهلّب","عليكَ بالمعروفِ.","ما الفعل الذي يؤدّي معنى «عليك»؟"],["معنى العبارة","اِلْزَمِ المعروفَ.","«عليكَ» اسمُ فعلِ أمرٍ هنا."],["على طريق الوصيّة","صِلْ رَحِمَكَ.","لِتَبْدَأْ بالسّلامِ.","فعل أمر ثم مضارع بلام الأمر."],["إذا طال حديث الجليس","صَبْرًا!","مصدرٌ ينوب عن «اِصْبِرْ»."],["وممّا نهى عنه الأب","لا تُكْثِرِ الكَلامَ.","هنا يطلب الكفّ."],["اِقْرَأْ بالوصل","«لا» تجزم، فَلِمَ كُسِرَتِ الراء؟","للتخلّص من التقاء الساكنين."],["سؤال للنقاش","ما الذي يجعل الأمرَ والنهيَ","في هذه الوصيّة نُصحًا؟","استدلّ بعلاقة المتكلّم بالمخاطَب."]],"f2-212":[["الاستفهام في مقامه","الصبيُّ والفارس","مَن منهما يبحث عن جواب؟"],["سأل الفارس","كم عُمرُكَ؟","لم يَدْرِ الصبيُّ ما يقول.","أيطلب عددًا أم جوابًا بنَعَمْ؟"],["سؤالٌ آخر","أَأَنْتَ يَتِيمٌ؟","أجاب الصبيُّ بالإيجاب.","يكفي هنا جوابٌ بنَعَمْ أو لا."],["صار الصبيُّ هو السائل","أينَ ذلك المبنى الجميلُ؟","هذه المرّة يبحث عن مكان."],["تخيَّلْ تتمّةً للحوار","دلَّه الفارس على المدرسة،","وبلغ الطفلُ بابها."],["قال الفارس مُذكِّرًا","أَلَمْ أَدُلَّكَ على الطريقِ؟","يعرف الجواب وينتظر الإقرار."],["غَيِّرِ المقام","لو نَسِيَ الفارسُ ما جرى","وأراد التحقّق من فعله …"],["سؤال للنقاش","أيبقى السؤال للتقرير","إذا جهل السائلُ الجواب؟","استدلّ بالفرق بين المقامين."]],"f2-223":[["النداء في مقامه","صوتان في كنيسة دمشق","مَن ينادي مَن؟"],["الأخطل ينادي إسحاق","يا إسحاقُ!","سأل عنه فأُخبر بنَسَبِه."],["ماذا جاء بعد النداء؟","أثنى عليه ومهّد لطلبه.","كان يرجو أن يشفع له."],["بعد ردّ الأخطل على القسّ","يا أبا مالِكٍ!","هذه كنيةُ الأخطل."],["تبادل الأدوار","صار إسحاقُ هو المنادي","ليسأل عن خضوع الأخطل للقسّ.","بقيت «يا» وتغيّر القصد."],["وفي مقام الرثاء","أَيا قَبْرَ مَعْنٍ …","هل يُنتظَر أن يجيب القبر؟"],["أجابه إسحاقُ حين ناداه","أمّا عند القبر فيحمل النداء","حسرةَ الشاعر على مَن فقده."],["سؤال للنقاش","ما قرينة التحسّر في الرثاء؟","وما قرينةُ طلبِ الأخطل؟","استدلّ بالمخاطَب وما تلا النداء."]],"f2-232":[["تبادل الخبر والإنشاء","على نَوْل النسّاجة","أيقول اللفظ كلَّ شيء؟"],["تأمّلت الأمُّ الثوبَ فقالت","سَلِمَتْ يَداكِ!","أَتُخبر عن حادثةٍ ماضية؟"],["سَلِمَتْ يَداكِ","جاء الفعل ماضيًا،","وأرادت الدعاء بالسلامة.","الصورة خبريّة والمعنى إنشائيّ."],["أشارت إلى نسجتين","إحداهما مُحكَمة،","وفي الأُخرى خيوطٌ مُفكَّكة."],["قالت ولم تنتظر جوابًا","هل يَستوي الإتقانُ","والإهمالُ؟"],["المعنى الذي أرادته","لا يَستويانِ.","صورة استفهام ومعنى النفي."],["بدّل الموقف","رأيتَ النسّاجة بعد إصابة،","وعلمتَ أنّ يديها سالمتان."],["سؤال للنقاش","متى تصبح «سَلِمَتْ يداكِ»","خبرًا حقيقيًّا؟","غيّر غرض القائل واذكر القرينة."]],"f2-236":[["الخليل بن أحمد","أُذُنٌ تزن وتُرتِّب","ما صلة المعجم بالشِّعر؟"],["جرِّبْ صوتَين","عَيْنٌ • غَيْنٌ","أين يخرج كلّ صوت من الحلق؟"],["في كتاب «العين»","اعتنى الخليل بمخارج الحروف","في ترتيب مادّة المعجم."],["زِنْ كلَّ كلمةٍ في الوصل","عَيْنُنْ • غَيْنُنْ","اختلف الحرف واتّفق الإيقاع."],["في مِيزان الشعر","يربط السِّيرافيُّ بين معرفة","الإيقاع وابتكار العَروض."],["ومن أخبار الخليل","لقي ابنَ المقفّع، فرأى","أنّ عِلْمَ صاحبِه يَفوق عقلَه."],["وفي رأي ابن المقفّع","عَقْلُ الخليلِ يَفوق عِلْمَهُ.","ثم يعلّق الراوي على حياة الرجلين."],["سؤال للنقاش","أين ينتهي رأيُ كلٍّ منهما","ويبدأ تفسيرُ الراوي؟","حدِّد عبارةً في النصّ تصلك بالراوي."]],"f2-239":[["بحر الرَّجَز","بين خطوتين","أين تنتهي التفعيلة؟"],["من أوّل الشاهد","جِئْناهُ والشَّمْسُ قُبَيْلَ المَغْرِبِ","صِلِ الواو بما بعدها."],["عند الوصل","جِئْنَاهُ وَشْشَمْسُ …","صارت الشدّة شينين."],["توقَّفْ عند الشين الأولى","جِئْ • نَا • هُ • وَشْ","طويل، طويل، قصير، طويل."],["هذه مُسْتَفْعِلُنْ","دخلتِ الشينُ الساكنةُ","في التفعيلة الأولى.","وتبدأ التالية بالشين المتحرّكة."],["عُدَّ التفعيلات في البيت","سِتٌّ في الرجز التامّ،","وأربعٌ في مجزوئه."],["صورٌ أقصر","ثلاثٌ في المشطور،","واثنتان في المنهوك.","العدّ هنا للبيت كلّه."],["سؤال للنقاش","لِمَ لا نقف عند «جئناهُ»","حين نحدّد التفعيلة؟","انطق المقاطع وقابلها بمُسْتَفْعِلُنْ."]],"f2-246":[["بحر الهَزَج","على إيقاع المجداف","أربعٌ في البيت أم ستّ؟"],["مطلع الشاهد","أَيَا وَاهًا لِذِكْرِ …","صِلْ وانطق التنوينَ. ماذا سمعتَ؟"],["أَ • يَا • وَا • هَنْ","قصيرٌ ثمّ ثلاثةٌ طِوال.","أثبتنا التنوين نونًا ساكنة."],["مَفَاعِيلُنْ","تتكرّر نظريًّا ثلاث مرّات","في كلّ شطر.","ستٌّ في البيت."],["وفي الهزج المستعمَل","مَفَاعِيلُنْ مَفَاعِيلُنْ","في الصدر، ومثلهما في العجز.","أربعٌ في البيت المجزوء."],["ماذا نزعنا من آخرها؟","مَفَاعِيلُنْ ثم مَفَاعِي.","سقط «لُنْ»، فصارت بوزن فَعُولُنْ."],["تغيّرٌ أصغر","مَفَاعِيلُنْ ثم مَفَاعِيلُ.","سقطت النون الساكنة وحدها."],["سؤال للنقاش","أيُّ الصورتين فَقَدَتْ","سببًا خفيفًا كاملًا؟","رُدَّ المحذوف إلى موضعه وانطق الأصل."]],"f2-251":[["لُطْفُ السؤال ورِفْقُ المقال","أَفَأُوجِزُ أم أُطْنِبُ؟","كيف بدأ إسماعيلُ طَلَبَه؟"],["ترك للخليفة أن يختار","أَفَأُوجِزُ؟","بين همزتَي السؤال","والمضارعة فاءٌ.","زِيدَت في «أَوْجَزَ» همزةُ «أَفْعَلَ»."],["في خطاب الخليفة","يا أميرَ المؤمنين.","قد تغيب «يا» ويبقى اللقب.","لِمَ نُصِبَ «أميرَ»؟"],["بدأ بإجمال حاجته","إنَّ لي حوائجَ.","أكّد الخبر ثم ذكر ما يحتاج إليه."],["استكثر الخليفة المال","فبيّن إسماعيلُ لكلّ ألفٍ","وجهًا من وجوه الإنفاق."],["تَفصيلٌ بعد إجمال","قضاءُ دَيْنٍ، وتزويجُ مَن بلغ","من ولده، وشراءُ أرضٍ.","فأمر الخليفة بالعطاء وأثنى عليه."],["من تطبيقٍ مستقلّ","وَكَمْ مِنْ قِصَّةٍ …","وَكَمْ مِنْ قِصْ • صَتِنْ …","تتمّ «مفاعيلن» عند الصاد الأولى."],["سؤال للنقاش","ما الذي تغيّر بعد أن فصّل","إسماعيلُ وجوهَ حاجته؟","استدلّ بما قاله الخليفة قبلها وبعدها."]]}
+  const player=createBayanPlayer(films,html=>modal(html),'films/')
+  function button(inTool=false){
+    if(!classroom&&!Learning.teacher())return ''
+    return '<button class="filmLaunch '+(inTool?'':'glass')+'" onclick="BayanCinema.open()">'+player.marker+(inTool?'شاهد فيلم الدرس · دقيقة واحدة':'فيلم الدرس')+'</button>'
+  }
+  function open(){
+    if((!Learning.teacher()&&!classroom)||$('dialog').open)return
+    if(!Learning.contentAccess(0))return modal('<p role="alert">'+esc(Learning.locked)+'</p>')
+    if(typeof BayanMotion!=='undefined')BayanMotion.pause()
+    player.open(Learning.lessonRow())
+  }
+  return {open,button,close:player.close}
+})()
+
 ;
 // ---- teacher.js ----
 /* All working state and teacher annotations live in the existing per-lesson record.
@@ -6710,7 +8133,7 @@ function teacherBase() {
 function teacherPrep() {
   const note = work.notes || teacherBase()
   return (
-    '<h2>تحضير الحصّة</h2><p class="noprint">مسوّدة مقترحة لحصّة من ٤٥ دقيقة. عدّلي التوقيت والأنشطة بحسب الحصّة. تُحفظ التعديلات في المتصفّح.</p>' +
+    Learning.plan()+'<h2>تحضير الحصّة</h2><p class="noprint">مسوّدة مقترحة لحصّة من ٤٥ دقيقة. عدّلي التوقيت والأنشطة بحسب الحصّة. تُحفظ التعديلات في المتصفّح.</p>' +
     '<textarea class="noprint" rows="18" aria-label="تحضير الحصة" oninput="work.notes=this.value;document.getElementById(\'printPrep\').textContent=this.value;persist()">' +
     esc(note) +
     '</textarea>' +
@@ -6972,7 +8395,7 @@ function teacherError(entry) {
   return within(entry.error, teacherErrors.length) ? entry.error : 0
 }
 function teacherQuestion(entry) {
-  return bankFor(course, entry.group, entry.tier).find((q) => q.id === entry.questionId)
+  return practiceBank(course, entry.group, entry.tier).find((q) => q.id === entry.questionId)
 }
 function teacherChart(label, rows) {
   if (!rows.length) return ''
@@ -7186,16 +8609,7 @@ function teacherRetry(i) {
   tier = r.tier
   work.who = r.who || 'طالب'
   teacherUI.picked = null
-  toolC(5)
-  Object.assign(assessmentState, {
-    lesson: course.id,
-    mode: 2,
-    n: Math.max(
-      0,
-      bankFor(course, group, tier).findIndex((x) => x.id === r.questionId),
-    ),
-  })
-  renderC()
+  Learning.backToPractice(group,tier,Math.max(0,bankFor(course,group,tier).findIndex(x=>x.id===r.questionId)))
 }
 function nextMethod(r,q){
   if(teacherError(r)!==1 || !q)return teacherMethods[teacherError(r)]
@@ -7784,7 +9198,7 @@ const BayanMotion = (() => {
     ],
     'f2-212': [
       'list|كم عمرك؟~عدد|أنت يتيم؟~تصديق|أين المبنى؟~مكان',
-      'flow|سائل يعلم بالإجادة|ألم تُحسنِ العملَ؟|استدراج للإقرار',
+      'flow|سائل رأى حُسن العمل|ألم تُحسنِ العملَ؟|استدراج للإقرار',
     ],
     'f2-223': [
       'branch|تبادل النداء|يا إسحاقُ~المتكلّم الأخطل|يا أبا مالكٍ~المتكلّم إسحاق',
@@ -7910,7 +9324,7 @@ const BayanMotion = (() => {
       '<p id="bmAnswer" hidden></p></div>' +
       '<small id="bmInfo" role="status">' +
       (hasAudio ? 'قراءة آليّة للتمهيد فقط. تظليل الجملة تقريبي والنطق قيد المراجعة. ' : '') +
-      'هذا عرض تفاعلي للقراءة. لقراءة التمهيد بصوت الجهاز اختر «استمع». يوضّح الرسم العلاقات بتوقيت مستقلّ عن النطق. اختر عنصرًا لتثبيته.</small>' +
+      'هذا عرض تفاعلي للقراءة. لسماع التمهيد اختر «استمع». يوضّح الرسم العلاقات بتوقيت مستقلّ عن النطق. اختر عنصرًا لتثبيته.</small>' +
       '<details class="bmScript"><summary>النصّ الكامل للعرض</summary>' +
       parts.map(([title,ref,body],i) => '<h3>'+esc(title)+'</h3><small>'+esc(ref)+'</small><p>'+esc(body)+'</p>' +
         '<p>'+diagramTitles[visual(course,i).mode]+'　' +
@@ -8092,15 +9506,11 @@ const BayanMotion = (() => {
     state.audio.muted=!state.audio.muted
     button.setAttribute('aria-pressed',state.audio.muted)
   }
-  return { render, stop, go, seek, toggle, rate, ask, reveal, point, replay, mute, move: (delta) => go(state.n + delta) }
+  return { render, stop, go, seek, toggle, rate, ask, reveal, point, replay, mute, pause:()=>{if(state?.playing)setPlaying(false)}, move: (delta) => go(state.n + delta) }
 })()
 function motionC() {
-  return BayanMotion.render()
+  return BayanCinema.button(true) + BayanMotion.render()
 }
 function stopMotion() {
   BayanMotion.stop()
 }
-
-
-
-

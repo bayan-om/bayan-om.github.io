@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#075754">
+<meta name="theme-color" content="#0a3943">
 <title>بَيان | ما أبتغي جلّ أن يُسمّى</title>
 
 
@@ -2642,7 +2642,6 @@ dialog.addSheet{padding:24px;max-width:min(90vw,31rem);font-size:1.05rem;line-he
 body.classroom #restoreShelf{display:none!important}
 @media print{#restoreShelf{display:none!important}}
 
-
 </style>
 <style>
 .miniGames {
@@ -2897,18 +2896,494 @@ dialog:has(.readEndings){max-height:94dvh;overflow:auto}
 <meta name="application-name" content="بَيان">
 <meta name="description" content="دروس المؤنس والمفيد وأدوات الشرح والتدريب والتقويم في بَيان للصف الثاني عشر.">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self'; media-src 'none'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self'; media-src 'self' blob:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="بَيان">
 <link rel="icon" type="image/png" sizes="32x32" href="./icons/icon-32.png">
 <link rel="apple-touch-icon" href="./icons/apple-180.png">
-<link rel="manifest" href="./manifest.webmanifest">
+<script>
+if (location.protocol === 'https:' || location.protocol === 'http:') {
+ const manifest = document.createElement('link')
+ manifest.rel = 'manifest'
+ manifest.href = './manifest.webmanifest'
+ document.head.append(manifest)
+}
+</script>
 <script defer src="./pwa.js"></script>
+<style>
+.learning,.pathHome{overflow-wrap:anywhere;min-inline-size:0}
+.pathHome{margin-block:1.4rem}
+.pathHome .heading,.pathMeta,.pathChoices{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem}
+.pathHome .pathCard,.learning .pathCard,.learning .pathSolution,.learning fieldset,.pathResponse{
+ background:var(--paper);color:var(--ink);border:1px solid var(--line);padding:clamp(14px,2vw,24px);border-radius:var(--card);margin-block:1rem;min-width:0}
+.pathHome .pathCard{border-inline-start:5px solid var(--teal);box-shadow:var(--shadow)}
+.pathHome h3,.pathCard h3,.learning h2{margin:.45em 0}
+.pathChoices{margin-block:1rem}
+.pathMeta{padding-bottom:10px;border-bottom:1px solid var(--line);justify-content:flex-start}
+.pathMeta b{margin-inline-end:auto;color:var(--teal)}
+.pathChoices label{flex:1 1 15rem;min-width:0}
+.learning :is(input,select,button,textarea),.pathHome button{max-width:100%;font-family:inherit;white-space:normal;height:auto}
+.learning :is(input,select,textarea){font-size:1rem}
+.learning button,.pathHome button{min-height:44px}
+.pathStages{display:flex;flex-wrap:wrap;gap:6px;padding-block:.5rem}
+.pathStages button{font-size:.95rem;padding:6px 12px}
+.pathHome .actions,.learning .actions{flex-wrap:wrap;display:flex;gap:.6rem}
+.learning .selected{background:var(--teal);color:var(--paper);border-color:var(--teal)}
+.pathGoal,.pathPassage,.learning .success{padding:.8rem 1rem;background:var(--soft);border-radius:var(--round)}
+.pathPassage{font-size:1.16em;line-height:2.05;background:var(--canvas);border-inline-start:4px solid var(--ochre)}
+.pathPassage p,.markLine p{margin:.25em 0}
+.pathText,.learning textarea{white-space:pre-wrap;line-height:1.9}
+.learning textarea{width:100%;display:block;min-height:8rem}
+.learning .success{background:var(--cream);font-size:1rem}
+.pathMark label{display:block;padding:8px;line-height:1.8;cursor:pointer}
+.pathMark input[type=radio]{width:1.15rem;height:1.15rem;vertical-align:middle;accent-color:var(--teal)}
+.pathMark legend{font-weight:700;color:var(--teal)}
+.pathGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:8px}
+.pathGrid :is(input,select){width:100%}
+#pathTitle{scroll-margin-top:100px}
+:is(.pathHome,.learning) :focus-visible{outline:3px solid var(--ochre);outline-offset:3px}
+@media(max-width:520px){.pathStages{display:grid;grid-template-columns:1fr 1fr}.pathStages button{padding-inline:4px}.pathChoices select{width:100%}.learning .actions{gap:.25rem}.learning .actions button{flex-grow:1}}
+@media print{
+ .unit:has(.learning[data-view=exam])>.unitTop,.panel:has(.learning[data-view=exam])>:is(h1,small){display:none!important}
+ .learning .noprint,.learning button,.pathMeta,.learning .pathChoices,.learning .pathStages{display:none!important}
+ .learning,.learning .pathCard,.learning .markLine{color:#111!important;box-shadow:none}
+ .learning :is(.pathCard,.markLine,.pathPassage,.pathResponse){break-inside:avoid}
+ .learning .writing{min-height:32mm;border-bottom:1px dotted}
+ .learning .pathCard{padding:8px}
+}
+.bookPages{display:flex;flex-wrap:wrap;gap:.45rem;align-items:center;font-size:.92em}
+.bookPages a,.axisPlans a{display:inline-block;color:var(--teal);font-weight:700;text-decoration:underline;text-underline-offset:.18em;padding:.4em}
+.axisPlans{margin-block:1rem;overflow-wrap:anywhere}
+.axisPlans summary{line-height:1.75}
+.axisPlans li{margin-block:.4rem}
+.axisPlans ol,.axisPlans ul{padding-inline-start:1.6em}
+.axisPlans a:focus-visible,.learning a:focus-visible,.learning button:focus-visible{outline:3px solid currentColor;outline-offset:3px}
+
+</style>
+<style>
+/* Shared teacher workspace, library and classroom */
+@media screen{
+ :root:not([data-theme="dark"]){--canvas:#f5f6f2;--paper:#fff;--ink:#122f39;--quiet:#4d656b;--teal:#00645e;--line:#d6e2df;--soft:#e5f4ef;--gold:#ffcf86;--ochre:#81521b;--cream:#fff4df;--lift:0 7px 22px #183e3810}
+ :root{--round:12px;--card:19px;--shadow:0 4px 20px #0c463d08}
+ body header{box-shadow:0 2px 10px #15373606}
+ nav .brand img{width:44px;height:44px}
+ html[data-edition] body main .wide,body main .wide{
+  background:#0a3943 url(cover.svg) left center / auto 106% no-repeat;
+  margin-block:18px 24px;min-height:clamp(230px,24vw,300px);padding:26px 4.2%;
+  border:1px solid #184d50;border-radius:24px;box-shadow:0 10px 28px #10383513;align-items:center
+ }
+ html[data-edition] .unitTop+.wide,body main .unitTop+.wide{min-height:224px;margin:8px auto 18px;padding-block:18px}
+ body main .wide>div{width:58%;position:relative;z-index:1}
+ body main .wide h1{line-height:1.35;letter-spacing:0;font-size:clamp(1.65rem,3vw,2.55rem);margin-block:.35em .22em}
+ body main .wide p{margin-block:0 .65em;line-height:1.7}
+ body main .wide a{text-decoration:underline;text-underline-offset:5px}
+ body main .wide .gold{background:var(--gold);color:#17353a;box-shadow:0 4px 10px #122d3644}
+ .wide .actions{align-items:center;gap:14px}
+ .wide .lastFlag{border-color:#f9cc8688;color:#ffdc9d}
+ .bayanInstall{padding:8px 12px;border-radius:var(--round);background:var(--soft)}
+ .browse button,.listview button,.tools button.tool{transition:background .16s ease,border-color .16s ease,box-shadow .16s ease}
+ .browse button.selected{box-shadow:inset 0 -3px 0 var(--teal)}
+ .listview button:hover,.tools button.tool:hover,.deskLinks button:hover{box-shadow:var(--lift);border-color:var(--teal);background:var(--soft)}
+ .tools button.tool{border-radius:16px}
+ .panel h1,.unit h1{line-height:1.5}
+ .lessonDesk,.deskLinks,.labPair,.labForm{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:stretch}
+ .lessonDesk{gap:20px;margin-top:14px}
+ .deskLead,.deskLinks button,.labBody,.labBar,.labMatch,.labSheet,.deskRecord{border:1px solid var(--line);background:var(--paper);border-radius:var(--card);padding:clamp(16px,1.65vw,26px)}
+ .deskLead{background:linear-gradient(125deg,var(--paper) 0,var(--soft) 100%);box-shadow:var(--shadow)}
+ .deskLead h3{color:var(--ink);font-weight:800;font-size:1.44rem;line-height:1.5;margin:5px 0}
+ .eyebrow,.labMatch>small{display:inline-block;font-size:.92rem;font-weight:800;color:var(--teal)}
+ .deskLead p{margin:0 0 14px;line-height:1.7}
+ .deskLinks{gap:12px}
+ .deskLinks button{display:flex;flex-direction:column;gap:9px;align-items:flex-start;justify-content:center;line-height:1.55;text-align:start;color:var(--ink)}
+ .deskLinks svg{width:27px;height:27px;color:var(--teal)}
+ .deskLinks :is(button:nth-child(2),button:nth-child(3)) svg{color:var(--ochre)}
+ .deskRecord{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 22px;padding:8px;background:transparent;border:0}
+ .deskRecord button{font-size:.95rem;background:transparent;border:0;color:var(--teal);padding:4px 10px}
+ .deskRecord button:hover{text-decoration:underline}
+ .pathHome>.heading:first-child button{border:1px solid var(--line);background:var(--paper);border-radius:24px;padding-inline:14px;font-size:.9rem}
+ .pathHome button,.labBody button,.labBar button{touch-action:manipulation}
+ .pathStages button[aria-pressed=true],.labBar .selected{background:var(--teal);color:var(--paper);border-color:var(--teal)}
+ .labBar,.labBody,#teachingLab .heading{margin-block:16px}
+ .labBar,#teachingLab .heading,#teachingLab .actions,.labCriteria{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap}
+ .labBar{padding:14px 18px;background:var(--paper)}
+ .labBar label{min-width:0;max-width:100%;flex:1 1 240px;display:flex;align-items:center;gap:14px}
+ .labBar label{white-space:nowrap}
+ .labBar label select{min-width:0;flex:1;width:0}
+ .labBar label,.labBody label,.labBody b{font-weight:700}
+ .labBody label{display:block;margin:1em 0 .3em}
+ #teachingLab .actions,.labCriteria{justify-content:flex-start;margin:12px 0}
+ .labCriteria span,.labNote{padding:12px 16px;background:var(--soft);border-radius:var(--round)}
+ #teachingLab{overflow-wrap:anywhere;max-width:1080px;margin:auto}
+ #teachingLab button,#teachingLab input,#teachingLab textarea,#teachingLab select{min-height:44px;max-width:100%;min-width:0;white-space:normal;height:auto;font-family:inherit;font-size:1rem}
+ #teachingLab input,#teachingLab textarea{width:100%;color:var(--ink);background:var(--canvas);border:1px solid var(--quiet);border-radius:var(--round);padding:10px}
+ #teachingLab textarea{resize:vertical}
+ #teachingLab h2{font-size:clamp(1.25rem,2.1vw,1.7rem);line-height:1.55;margin-block:0 .5em}
+ .labBody{padding:clamp(16px,3vw,36px);line-height:1.9}
+ .labPrompt{white-space:pre-line;font-size:1.24em;line-height:2;padding:16px 24px;background:var(--canvas);border-inline-start:4px solid var(--ochre)}
+ .labNote{color:var(--quiet);font-size:.96em}
+ .labResult,.labBody aside{padding:16px;background:var(--cream);color:var(--ink);border-radius:var(--round);margin:14px 0}
+ .labBody aside{border-inline-start:5px solid var(--gold)}
+ .labMatch{padding:18px;background:var(--canvas)}
+ .labMatch:only-child{grid-column:1/-1}
+ .labMatch>p{margin:4px 0 1em;font-size:1.12em}
+ .candidate{border-block-start:1px solid var(--line);padding:12px 0 4px}
+ .candidate p{font-size:.95em;margin:4px 0}
+ .candidate small{color:var(--quiet);margin-inline-start:10px}
+ .candidate mark{background:var(--soft);color:var(--teal);padding:1px 7px;border-radius:7px;display:inline-block}
+ .labForm{grid-template-columns:repeat(4,minmax(0,1fr))}
+ #labStatus:empty{margin:0}
+ #labStatus{font-weight:700;color:var(--ochre)}
+ .classroom .labBody{font-size:clamp(20px,2.1vw,32px)}
+ #speechText{line-height:2.1}
+ @media(max-width:1120px){
+  body main .wide,html[data-edition] body main .wide{background-size:55% auto}
+ }
+ @media(max-width:900px){
+  .lessonDesk{grid-template-columns:1fr;gap:14px}
+  .deskLinks{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .labForm{grid-template-columns:repeat(2,minmax(0,1fr))}
+ }
+ @media(max-width:720px){
+  html[data-edition] body main .wide,body main .wide{background:#0a3943 url(cover.svg) left top / auto 186px no-repeat;align-items:flex-end;position:relative;isolation:isolate;padding:98px 20px 22px;min-height:280px;overflow:hidden;margin-block:12px}
+  body main .wide:after{content:'';position:absolute;inset:0;background:linear-gradient(0deg,#0a3943 0%,#0a3943 48%,#0a394300 83%),linear-gradient(270deg,#0a3943 0%,#0a3943ab 30%,#0a394300 72%);z-index:-1}
+  body main .wide>div{width:100%}
+  body main .wide h1{font-size:1.6rem}
+  body main .wide .actions{gap:8px}
+  .wide .actions>*{font-size:.94rem}
+  .deskLinks,.labForm{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  .deskLinks button{padding:14px;font-size:1rem}
+  .labBar{padding:11px}
+  .labBar label{width:100%;gap:8px}
+  .labBar label select{font-size:.94rem!important}
+  .labPair{grid-template-columns:1fr}
+  .labBar .actions{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
+  #teachingLab .labBar button{padding:7px 6px;font-size:.92rem}
+  nav .brand img{width:35px;height:35px}
+  .bayanInstall{font-size:.91rem;margin:10px 0}
+  .deskRecord{gap:5px;padding:0;margin:12px 0}
+  .deskRecord button{font-size:.9rem;padding:4px 6px}
+ }
+ @media(max-width:340px){.labForm,.deskLinks{grid-template-columns:1fr}}
+ @media(prefers-reduced-motion:reduce){.tools button.tool,.browse button,.listview button{transition:none}}
+}
+@media print{
+ #teachingLab .noprint,#labStatus{display:none!important}
+ #teachingLab,#teachingLab .labBody,.labSheet{padding:0!important;margin:0!important;font-size:11pt;color:black;line-height:1.52;overflow:visible;word-break:normal;overflow-wrap:anywhere}
+ .labSheet h2{font-size:16pt}
+ .labSheet .labMatch{padding:8pt;border:1px solid #989898;break-inside:avoid}
+ .labSheet p{margin:4pt 0}
+ .labSheet .candidate mark{font-weight:bold}
+ .labSheet .labResult{padding-block:6pt;border-block:2pt solid #174544}
+}
+
+</style>
+<style>
+@media screen{
+ .filmShelfActions,#filmShelf{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px}
+ .filmShelfActions{max-width:100%}
+ .bayanInstall #filmShelf{color:#fff9ef;background:#0a5656;border-color:#0a5656}
+ .bayanInstall #filmShelf:hover{background:#073d43}
+ @media(max-width:760px){
+  .bayanInstall .filmShelfActions{width:100%;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.28fr)}
+  .bayanInstall .filmShelfActions button{font-size:.93rem;white-space:normal;padding:7px;line-height:1.4;height:100%}
+  .bayanInstall #filmShelf{gap:5px;flex-wrap:nowrap}
+  .bayanInstall #filmShelf svg{flex-shrink:0}
+  .bayanInstall .filmShelfActions:has([data-add-bayan][hidden]){grid-template-columns:1fr}
+ }
+ .wide button.filmLaunch,.panel .filmLaunch{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;white-space:nowrap}
+ .wide button.filmLaunch{color:#ffedc8;border-color:#ffdfa8b3;background:#071b298c}
+ .wide button.filmLaunch:hover{background:#072d3c;color:white}
+ .panel .filmLaunch{margin-block:8px 16px;color:var(--paper);background:var(--teal);border-color:transparent}
+ dialog.filmTheatre{position:fixed;box-sizing:border-box;color:#fffbef;background:#071a28;width:min(1100px,97vw,max(640px,calc(177dvh - 311px)));max-width:97vw;max-height:97dvh;padding:0;border:1px solid #46626f;border-radius:19px;overflow:auto;overscroll-behavior:contain;box-shadow:0 20px 90px #00101c71;font-size:16px;line-height:1.55}
+ dialog.filmTheatre::backdrop{background:#02101cf0}
+ body:has(dialog.filmTheatre[open]){overflow:hidden}
+ .filmTheatre>form[method=dialog]{position:absolute;top:9px;left:14px;margin:0;padding:0;display:block}
+ .filmTheatre #popup{margin:0;padding:0}
+ .filmTheatre button,.filmTheatre>form button{font:inherit;font-weight:700;color:#fff7e5;background:#163446;border:1px solid #466473;padding:7px 14px;border-radius:10px;margin:0;box-shadow:none;min-height:40px;min-width:40px;line-height:1.4;transition:background-color .18s}
+ .filmTheatre button:hover,.filmTheatre>form button:hover{color:white;background:#28516a}
+ .filmTheatre button[aria-current]{color:#182932;background:#ffda92;border-color:#ffda92}
+ .filmTheatre :focus-visible{outline:3px solid #ffda92;outline-offset:2px}
+ .filmHeading,.filmFoot,.filmChapters,.filmOpts,.filmTheatre li{display:flex;align-items:center;gap:10px}
+ .filmTheatre .filmHeading{padding:8px 18px 8px 104px;min-height:60px}
+ .filmHeading svg{color:#ffda92;flex-shrink:0}
+ .filmTheatre .filmHeading h2{font-size:1.2em;color:#fff7e5;margin:0;line-height:1.45;font-weight:700}
+ #filmPlayer{background:#020e18;display:block;width:100%;height:auto;aspect-ratio:16/9;max-height:calc(96dvh - 165px);min-height:140px;object-fit:contain}
+ #filmPlayer[hidden],.filmTheatre [hidden]{display:none}
+ .filmFoot{justify-content:space-between;padding:12px 16px 8px;flex-wrap:wrap}
+ .filmChapters{flex-wrap:wrap;gap:5px}
+ .filmChapters button,.filmTheatre li button{padding:5px 8px}
+ .filmOpts{flex-wrap:wrap;gap:16px}
+ #filmRoom .filmFoot a.filmSave{display:inline-flex;align-items:center;min-height:44px;background:#071a28;border:0;box-shadow:none;padding:4px 6px;color:#ffdb92;font-weight:700;text-decoration:underline;text-underline-offset:4px}
+ #filmRoom .filmFoot a.filmSave:hover{color:#fffaf1}
+ #filmRestart{padding:6px;display:inline-flex;align-items:center;justify-content:center}
+ #filmTranscript{color:#edf7fa;background:transparent;margin:0;padding:4px 18px 10px;border:0;border-radius:0}
+ #filmTranscript summary{padding:3px 0;color:#cbe7e6;font-weight:500;border:0;background:transparent;cursor:pointer}
+ #filmTranscript ol{margin:8px 0;padding:0}
+ #filmTranscript li{padding:10px 0;align-items:flex-start;gap:18px;list-style:none;border-top:1px solid #284659}
+ #filmTranscript p,#filmHelp{color:#fffaf0;font-size:1.1em;line-height:1.8;margin:0}
+ #filmHelp{color:#ffdb92;padding-inline:16px}
+ @media(max-width:740px){
+  .filmTheatre .filmHeading{padding-right:12px;padding-left:92px;min-height:62px}
+  .filmTheatre .filmHeading h2{font-size:1.04em}
+  .filmTheatre>form[method=dialog]{left:9px}
+  .filmFoot{padding-inline:10px;justify-content:center}
+  .filmChapters{width:100%;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
+  .filmChapters button{min-width:0;min-height:42px;font-size:16px;padding:4px}
+  .filmOpts{width:100%;justify-content:space-between;gap:6px}
+  #filmRoom #filmQuestion{padding-inline:9px}
+  .filmOpts #filmRestart{margin-inline-end:auto}
+  #filmTranscript{padding-inline:10px}
+  body main .wide .actions:has(.filmLaunch){gap:8px;flex-wrap:wrap}
+  body main .wide .actions .filmLaunch{min-height:44px}
+ }
+ @media(max-height:510px) and (orientation:landscape){
+  dialog.filmTheatre{max-height:100dvh;width:min(100vw,960px);border-radius:0}
+  #filmPlayer{max-height:calc(99dvh - 64px)}
+ }
+}
+@media print{dialog.filmTheatre,.filmLaunch{display:none!important}}
+
+</style>
+<style>
+/* Use a repeating table header on paper only, allowing the masthead to
+   participate in pagination rather than covering a question at a break. */
+#bayanPaperHead { display: none }
+@media print {
+  /* The screen subset limits punctuation. Keep Western punctuation, Arabic
+     brackets and numerals in the matching family even on offline devices. */
+  @font-face { font-family: TajawalLatin; font-weight: 400; src: url(./tajawal-latin-400-normal.woff2) format("woff2") }
+  @font-face { font-family: TajawalLatin; font-weight: 500; src: url(./tajawal-latin-500-normal.woff2) format("woff2") }
+  @font-face { font-family: TajawalLatin; font-weight: 700; src: url(./tajawal-latin-700-normal.woff2) format("woff2") }
+  @font-face { font-family: TajawalLatin; font-weight: 800; src: url(./tajawal-latin-800-normal.woff2) format("woff2") }
+  @page {
+    size: A4;
+    margin: 15mm 15mm 24mm;
+    @bottom-right {
+      content: "اللغة العربية   ·   الصف الثاني عشر";
+      font: 700 10pt/1.3 Tajawal, TajawalLatin, sans-serif;
+      color: #00645e;
+      vertical-align: top;
+      padding-top: 4mm;
+      direction: rtl;
+    }
+    @bottom-left {
+      content: "الصفحة " counter(page, arabic-indic) " من " counter(pages, arabic-indic);
+      font: 700 10pt/1.3 Tajawal, TajawalLatin, sans-serif;
+      color: #4d656b;
+      vertical-align: top;
+      padding-top: 4mm;
+      direction: rtl;
+    }
+  }
+  :root {
+    --ink: #122f39;
+    --teal: #00645e;
+    --ochre: #81521b;
+    --quiet: #4d656b;
+    --line: #c7d6d1;
+    --paper: white;
+    --soft: white;
+    --canvas: white;
+    color-scheme: light;
+  }
+  body, .unit, .panel, main, body .unit .panel {
+    padding: 0;
+    margin: 0;
+    background: white;
+    color: var(--ink);
+    font: 500 12pt/1.55 Tajawal, TajawalLatin, sans-serif;
+    box-shadow: none;
+    border: none;
+  }
+  body { display: table; width: 100%; table-layout: fixed; border-collapse: collapse }
+  :focus, :focus-visible { outline: none !important }
+  #bayanPaperHead { display: table-header-group; break-inside: avoid }
+  #bayanPaperHead .bpLine {
+    display: flex;
+    align-items: center;
+    gap: 3mm;
+    margin-bottom: 4mm;
+    min-height: 16mm;
+    padding-bottom: 3mm;
+    border-bottom: 1pt solid var(--teal);
+    font: 700 12pt/1.35 Tajawal, TajawalLatin, sans-serif;
+    color: var(--ink);
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  #bayanPaperHead img { width: 12mm; height: 12mm; flex: none }
+  #bayanPaperHead .bpName { font-size: 21pt; font-weight: 800; color: var(--teal) }
+  #bayanPaperHead .bpSubject {
+    flex-grow: 1;
+    margin-inline-start: 1mm;
+    border-inline-start: 1.6pt solid #ffcf86;
+    padding-inline-start: 4mm;
+  }
+  #bayanPaperHead strong { font-size: 14pt; font-weight: 800; display: block; line-height: 1.3 }
+  #bayanPaperHead.bpLong strong { font-size: 11.25pt }
+  #bayanPaperHead .bpSubject span { display: block; font-size: 10.5pt; color: var(--quiet) }
+  #bayanPaperHead .bpKind { font-size: 12pt; color: var(--ochre); white-space: nowrap }
+  /* The title and source now repeat at the top, including when a student
+     sheet is detached. Keep the original headings as a no-script fallback. */
+  #bayanPaperHead[data-ready] ~ main .panel > small:first-child:has(+ h1),
+  #bayanPaperHead[data-ready] ~ main .panel > small:first-child + h1,
+  #bayanPaperHead[data-ready] ~ main .learning[data-view="exam"] #pathTitle,
+  #bayanPaperHead[data-ready] ~ main #sheet > h2:first-child { display: none }
+  main h2, .panel h2, #axPrint h2 {
+    font: 800 15pt/1.45 Tajawal, TajawalLatin, sans-serif;
+    color: var(--teal);
+    margin: 3mm 0 1mm;
+  }
+  .panel :is(h3, .module h3), #axPrint .axQ h3 {
+    font: 700 13pt/1.5 Tajawal, TajawalLatin, sans-serif;
+    color: var(--ink);
+    margin: 1.1mm 0;
+  }
+  .panel small, #axPrint small, .panel .muted {
+    font-size: 10.5pt;
+    color: var(--quiet);
+  }
+  .panel p, #axPrint p, .panel .paper { margin: 1.8mm 0; orphans: 2; widows: 2 }
+  .panel .reading, .panel .paper { font-size: 12pt; line-height: 1.6 }
+  .panel .paper, .panel .box { overflow-wrap: anywhere }
+  .panel :is(.box, blockquote, .pathPassage, .pathCard, .pathGoal, .success, .pathResponse),
+  .panel .module, #axPrint .axQ {
+    background: white;
+    padding: 2.4mm 0;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    border-bottom: .6pt solid var(--line);
+    box-shadow: none;
+  }
+  .panel :is(.box, blockquote, .pathPassage) {
+    margin: 1.5mm 0;
+    padding: 1.2mm 3mm;
+    border: 0;
+    border-inline-start: 1.5pt solid var(--teal);
+  }
+  .panel .module > small:first-child, #axPrint small:first-child {
+    color: var(--ochre);
+    font-weight: 700;
+  }
+  .panel .module :is(ul, ol) { margin-block: 1mm }
+  .panel .module .writing, #axPrint .writing, .examUnit .writing, .learning .writing {
+    border-bottom: .8pt dotted #71827f;
+    background: none;
+  }
+  .panel .module .writing { height: 22mm }
+  .panel .module .writing::before {
+    content: "";
+    display: block;
+    height: 11mm;
+    border-bottom: .65pt dotted #96a8a3;
+  }
+  .panel textarea, .panel input { font: inherit; color: var(--ink); background: white; resize: none }
+  #axPrint .axisPoem { background: white; padding: 1mm 0; margin: 0 }
+  #axPrint .axisPoem > div, #axPrint section { font-size: 12pt; line-height: 1.4 }
+  #axPrint section:has(.axQ p) > b:first-child { display: none }
+  #axPrint .axQ { padding: 1.5mm 0 }
+  #axPrint .axQ :is(p, h3) { margin: .5mm 0; line-height: 1.4 }
+  #axPrint .axQ p { color: var(--teal); font-weight: 700 }
+  #pathAnswer, #diagTry { min-height: 28mm; padding: 2mm; width: 100%; field-sizing: content }
+  .panel details:not([open]), .axisPlans:not(:has(details[open])) { display: none }
+  /* In the log the summary is the actual result. Printing it must not open
+     the attempt or expose a collapsed model answer and its rubric. */
+  .panel .learning[data-view="log"] .pathCard > details:not([open]) {
+    display: block;
+    border: 0;
+    border-bottom: .6pt solid var(--line);
+    margin: 0;
+    padding: 1.5mm 0;
+    break-inside: avoid;
+  }
+  .learning[data-view="log"] .pathCard > details:not([open]) > summary {
+    display: block;
+    font: 700 11.5pt/1.5 Tajawal, TajawalLatin, sans-serif;
+    color: var(--teal);
+  }
+  .learning[data-view="log"] details:not([open]) > :not(summary) { display: none !important }
+  .panel :is(.axisPlans, .bookPages) a {
+    display: inline !important;
+    padding: 0;
+    text-decoration: none;
+    font: inherit;
+    color: var(--teal);
+  }
+  .axisPlans summary, .teacherSlot { break-inside: avoid }
+  .axisPlans summary, .panel .paper + b { break-after: avoid }
+  .panel :is(.keyNote, .module .box) { color: var(--teal); font-weight: 700 }
+  /* The practice choices are buttons on screen. Restore only those choices,
+     as plain text, never action buttons, hints, or hidden corrections. */
+  .learning[data-view="task"] > .actions:has(> button.opt),
+  .learning[data-view="task"] #earlyCheck > .actions:has(> button) {
+    display: block !important;
+    margin: 1mm 0;
+    break-inside: avoid;
+  }
+  .learning[data-view="task"] > .actions > button.opt,
+  .learning[data-view="task"] #earlyCheck > .actions > button {
+    display: block !important;
+    width: auto;
+    min-height: 0;
+    border: 0;
+    padding: 0;
+    background: white;
+    color: var(--ink);
+    text-align: start;
+    font: inherit;
+  }
+  .learning[data-view="task"] > .actions > button.opt::before,
+  .learning[data-view="task"] #earlyCheck > .actions > button::before {
+    content: "";
+    display: inline-block;
+    border: 1pt solid var(--teal);
+    border-radius: 50%;
+    width: 2.2mm;
+    height: 2.2mm;
+    margin-inline-end: 2.5mm;
+  }
+  #printable > .box:has(details), #sheet > .box {
+    padding: 4mm;
+    margin: 2.5mm 0;
+    border: .8pt dashed #708985;
+    break-inside: avoid;
+  }
+  #printable details[open] { border: none; border-top: .8pt dotted var(--quiet); padding-block: 2mm }
+  #printable details[open] summary { display: none }
+  /* Printing the shelf should give a searchable catalogue, without displaying
+     the recent lesson, query text or a teacher's starred items. */
+  main:has(#rows) > :is(.wide, .browse), #rows .entry :is(svg, .tag, .rowSaved) { display: none }
+  #rows { border: none; padding: 0; margin: 0; background: white }
+  #rows .entry {
+    display: flex !important;
+    padding: 2.2mm 0;
+    min-height: 0;
+    font: 700 12pt/1.45 Tajawal, TajawalLatin, sans-serif;
+    color: var(--ink);
+    break-inside: avoid;
+    box-shadow: none;
+    background: white;
+  }
+  #rows .entry .code { font: inherit; height: auto; width: 10mm; color: var(--ochre); background: white }
+  #rows .entry small { color: var(--quiet); font: 500 10.5pt/1.4 Tajawal, TajawalLatin, sans-serif }
+  #rows .entry .rowOrigin { display: inline }
+  .wide { padding: 0; margin: 0; background: white; min-height: 0; color: var(--ink) }
+  .wide > div { width: 100% }
+  .wide small { color: var(--ochre) }
+}
+
+</style>
 <script src="poet-bundle.js" defer></script>
 </head>
 <body>
 <a href="#content" class="skip" onclick="document.querySelector('main').focus();return false">تخطّ إلى المحتوى</a>
 <header><nav id="nav" aria-label="التنقّل الرئيسي"></nav></header>
+<div id="bayanPaperHead" dir="rtl" aria-hidden="true"><div class="bpLine">
+  <img alt="" src="icons/any-192.png" width="48" height="48"><span class="bpName">بَيان</span>
+  <div class="bpSubject"><strong>اللغة العربية</strong><span>الصف الثاني عشر</span></div>
+  <span class="bpKind"></span></div>
+</div>
 <main id="content" tabindex="-1"></main>
 <dialog aria-label="بَيان"><div id="popup"></div><form method="dialog"><button>إغلاق</button></form></dialog>
 <div id="live" role="status"></div>

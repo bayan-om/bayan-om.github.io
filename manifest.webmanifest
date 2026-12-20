@@ -2,14 +2,14 @@
   "id": "./",
   "name": "بَيان | اللغة العربية للصف الثاني عشر",
   "short_name": "بَيان",
-  "description": "دروس اللغة العربية والتدريبات وأدوات المعلمة للصف الثاني عشر في عُمان",
+  "description": "مساحة معلّم اللغة العربية للصف الثاني عشر في عُمان للتحضير والعرض والتقويم",
   "lang": "ar",
   "dir": "rtl",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "theme_color": "#075754",
-  "background_color": "#f6f8f6",
+  "theme_color": "#0a3943",
+  "background_color": "#f5f6f2",
   "categories": [
     "education"
   ],
