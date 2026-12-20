@@ -1,0 +1,52 @@
+{
+  "id": "./",
+  "name": "بَيان | اللغة العربية للصف الثاني عشر",
+  "short_name": "بَيان",
+  "description": "دروس اللغة العربية والتدريبات وأدوات المعلمة للصف الثاني عشر في عُمان",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#075754",
+  "background_color": "#f6f8f6",
+  "categories": [
+    "education"
+  ],
+  "icons": [
+    {
+      "src": "icons/any-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "icons/any-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "المفضلة",
+      "url": "./index.html#favorites"
+    },
+    {
+      "name": "محاور المتنبي",
+      "url": "./poet.html#axes"
+    }
+  ]
+}
