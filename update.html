@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#083d40">
+<meta name="referrer" content="no-referrer">
+<title>تحديث بَيان | مكتبة المعلّم</title>
+<meta name="apple-mobile-web-app-title" content="بَيان">
+<link rel="icon" type="image/png" sizes="32x32" href="./icons/bayan-80bbfd96-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="./icons/bayan-691f4f6d-180.png">
+<style>
+@font-face{font-family:Tajawal;src:url('./tajawal-arabic-500-normal.woff2') format('woff2');font-weight:500;font-display:swap}
+@font-face{font-family:Tajawal;src:url('./tajawal-arabic-800-normal.woff2') format('woff2');font-weight:800;font-display:swap}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;min-height:100svh;display:grid;place-items:center;padding:20px;background:radial-gradient(circle at 0 100%,#116d65,transparent 70%),#082f37;color:#fffaf0;font:500 18px/1.7 Tajawal,Arial,sans-serif;text-align:center}
+main{width:min(100%,470px)}
+img{border-radius:23px;box-shadow:0 10px 32px #00191c38}
+h1{font-weight:800;font-size:clamp(31px,7vw,44px);line-height:1.36;margin:15px 0 5px}
+p{margin:10px 0}
+.counts{color:#ffda9f;font-size:17px;font-weight:800;margin:0 0 22px}
+.note{color:#dcf2ea;font-size:16px}
+button{display:block;width:100%;border:0;background:#ffcf86;color:#0a3237;padding:13px 18px;min-height:54px;border-radius:15px;font:800 20px/1.5 Tajawal,Arial,sans-serif;cursor:pointer;margin:22px auto 0}
+button:hover{background:#ffe3b3}
+button:disabled{opacity:.85;cursor:progress}
+a{display:inline-block;color:#fff;text-underline-offset:6px;font-size:16px;padding:8px}
+button:focus-visible,a:focus-visible{outline:3px solid white;outline-offset:5px}
+#status{font-size:16px;min-height:1.8em;margin-top:14px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<img src="./icons/bayan-691f4f6d-180.png" alt="بَيان" width="76" height="76">
+<h1>تحديث مكتبة بَيان</h1>
+<p class="counts">١٠١ درس &nbsp;·&nbsp; ٢٢١ محورًا &nbsp;·&nbsp; ١٠١ فيلم</p>
+<p>افتح التحديث في المتصفّح الذي تستخدمه لبَيان. تبقى المفضّلة والنتائج المحفوظة على جهازك.</p>
+<p class="note">أكمل أيّ تدريب واحفظ عملك في كل التبويبات أولًا. انتظر هنا حتى تظهر المكتبة، ثم أعد تحميل أي تبويب سابق لبَيان قبل متابعة العمل فيه.</p>
+<button type="button" id="apply">تحديث وفتح بَيان</button>
+<p role="status" aria-live="polite" id="status">يتطلّب التحديث اتصالًا بالإنترنت.</p>
+<a href="./">العودة إلى الموقع</a>
+<noscript><p>فعّل جافاسكربت في المتصفّح لبدء التحديث.</p></noscript>
+</main>
+<script>
+'use strict'
+const action=document.querySelector('#apply')
+const message=document.querySelector('#status')
+const root=new URL('./',location.href)
+const onceWorker=new URL('bayan-update.js',root).href
+const wait=ms=>new Promise(done=>setTimeout(done,ms))
+const limit=async(operation,ms)=>{
+ let timer
+ try{return await Promise.race([operation,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('timeout')),ms)})])}
+ finally{clearTimeout(timer)}
+}
+async function current(){
+ // An ordinary fetch of index.html sees exactly what the installed worker serves.
+ const response=fetch(new URL('index.html',root),{cache:'reload',credentials:'same-origin'})
+ return limit(response.then(async r=>{
+   if(!r.ok)return false
+   const html=await r.text()
+   return html.includes('id="libraryHome"') && html.includes('icons/bayan-691f4f6d-180.png')
+ }),20000)
+}
+async function ready(){
+ if(await current())return
+ if(!('serviceWorker' in navigator))throw Error('unsupported')
+ message.textContent='جارٍ تنزيل ملفات المكتبة. لن تُنزّل الأفلام أثناء التحديث.'
+ const reg=await limit(navigator.serviceWorker.register(onceWorker,{scope:root.href,updateViaCache:'none'}),60000)
+ const deadline=Date.now()+150000
+ const sent=new Set()
+ while(Date.now()<deadline){
+   const next=reg.waiting || reg.installing
+   if(next?.scriptURL===onceWorker && next.state==='installed' && !sent.has(next)){
+     sent.add(next)
+     message.textContent='اكتمل التنزيل. جارٍ تفعيل المكتبة…'
+     next.postMessage({type:'BAYAN_ACTIVATE_READY'})
+   }
+   const active=reg.active
+   if(active?.state==='activated' && navigator.serviceWorker.controller?.scriptURL===active.scriptURL){
+     if(active.scriptURL===onceWorker && await current())return
+     if(!next && active.scriptURL!==onceWorker){
+       if(await current())return
+       throw Error('install')
+     }
+   }
+   if(next?.state==='redundant')throw Error('redundant')
+   await wait(250)
+ }
+ throw Error('timeout')
+}
+action.addEventListener('click',async()=>{
+ if(action.disabled)return
+ action.disabled=true
+ action.textContent='جارٍ التحديث…'
+ message.textContent='جارٍ التحقّق من النسخة المحفوظة…'
+ try{
+   await ready()
+   message.textContent='مكتبة بَيان جاهزة. جارٍ الفتح…'
+   location.replace(root.href)
+ }catch{
+   message.textContent='تعذّر إكمال التحديث. تأكّد من الاتصال ومساحة الجهاز، ثم أعد المحاولة من المتصفّح العادي.'
+   action.textContent='إعادة المحاولة'
+   action.disabled=false
+ }
+})
+</script>
+</body>
+</html>
